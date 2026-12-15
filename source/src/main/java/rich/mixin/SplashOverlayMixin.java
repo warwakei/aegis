@@ -32,23 +32,25 @@ public abstract class SplashOverlayMixin {
     private Loading loadingScreen;
 
     @Unique
+    private boolean aegisWarmed;
+
+    @Unique
     private boolean resourcesMarkedComplete = false;
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)
     private void onRender(DrawContext context, int mouseX, int mouseY, float deltaTicks, CallbackInfo ci) {
-        if (this.reloading) {
-            return;
-        }
-
         if (!this.reload.isComplete()) {
             return;
         }
 
         Initialization initialization = Initialization.getInstance();
-        if (initialization != null && initialization.getManager() != null
+        if (!aegisWarmed && initialization != null && initialization.getManager() != null
                 && initialization.getManager().getRenderCore() != null) {
-            initialization.getManager().getRenderCore().warmup();
+            aegisWarmed = true;
+            initialization.getManager().getRenderCore().warmup(!this.reloading);
         }
+
+        if (this.reloading) return;
 
         // В сборке без сплешскрина (-Pnosplash) не подменяем ванильный оверлей:
         // показываем обычный экран загрузки Minecraft, без нашей графики.

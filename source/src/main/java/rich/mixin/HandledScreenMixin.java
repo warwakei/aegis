@@ -23,7 +23,7 @@ public abstract class HandledScreenMixin {
     @Nullable
     protected Slot focusedSlot;
 
-    @Inject(method = "render", at = @At("RETURN"))
+    @Inject(method = "renderMain", at = @At("RETURN"))
     public void render(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         EventManager.callEvent(new HandledScreenEvent(context, focusedSlot, backgroundWidth, backgroundHeight));
     }

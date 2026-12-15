@@ -82,6 +82,11 @@ public class GlowOutlinePipeline {
     public void drawGlowOutline(float x, float y, float width, float height,
                                 int color, float thickness, float[] radii,
                                 float progress, float baseAlpha) {
+        var pose = rich.util.render.UiPose.current();
+        if (pose != rich.util.render.UiPose.IDENTITY) {
+            x = pose.x(x); y = pose.y(y); width *= pose.scale(); height *= pose.scale();
+            color = pose.color(color); radii = pose.sizes(radii); thickness *= pose.scale();
+        }
 
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.getFramebuffer() == null) return;
@@ -176,7 +181,8 @@ public class GlowOutlinePipeline {
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
             renderPass.setUniform("GlowOutlineData", uniformBuffer);
 
-            renderPass.draw(0, 6);
+            boolean timed = rich.util.render.FrameProfiler.startDraw("Glow");
+            try { renderPass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
     }
 

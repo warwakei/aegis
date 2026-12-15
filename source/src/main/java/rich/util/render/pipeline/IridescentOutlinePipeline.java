@@ -177,7 +177,8 @@ public class IridescentOutlinePipeline {
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
             renderPass.setUniform("IriOutlineData", uniformBuffer);
 
-            renderPass.draw(0, 6);
+            boolean timed = rich.util.render.FrameProfiler.startDraw("Iridescent");
+            try { renderPass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
     }
 

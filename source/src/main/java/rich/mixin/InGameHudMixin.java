@@ -110,7 +110,7 @@ public abstract class InGameHudMixin implements IMinecraft {
             float tickDelta = tickCounter.getTickProgress(false);
 
             Hud hud = Hud.getInstance();
-            if (hud != null && hud.isState() && Initialization.getInstance() != null
+            if (hud != null && (hud.isState() || hud.experimental()) && Initialization.getInstance() != null
                     && Initialization.getInstance().getManager() != null
                     && Initialization.getInstance().getManager().getHudManager() != null) {
                 Initialization.getInstance().getManager().getHudManager().render(context, tickDelta, mouseX, mouseY);
@@ -122,8 +122,9 @@ public abstract class InGameHudMixin implements IMinecraft {
 
     @Unique
     private boolean shouldRenderHud(Screen screen) {
-        if (screen == null) return true;
-        if (screen instanceof ClickGui) return false;
+        // GameRendererMixin draws gameplay, chat and Aegis screens after the vanilla GUI.
+        if (screen == null) return false;
+        if (screen instanceof ClickGui || screen instanceof rich.screens.dropdown.DropdownScreen) return false;
         if (screen instanceof ChatScreen) return false;
         if (isLoadingScreen(screen)) return false;
         return true;

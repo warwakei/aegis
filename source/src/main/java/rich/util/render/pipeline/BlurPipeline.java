@@ -2,6 +2,7 @@ package rich.util.render.pipeline;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import rich.util.render.GlassAppearance;
 import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.DepthTestFunction;
@@ -51,10 +52,26 @@ public class BlurPipeline {
                     .build()
     );
 
+    private static final RenderPipeline GLASS_PIPELINE = RenderPipelines.register(
+            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+                    .withLocation(Identifier.of("rich", "pipeline/gui_glass"))
+                    .withVertexShader(VERTEX_SHADER)
+                    .withFragmentShader(Identifier.of("rich", "core/gui_glass"))
+                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withUniform("BlurData", UniformType.UNIFORM_BUFFER)
+                    .withSampler("OriginalScene")
+                    .withSampler("Sampler0")
+                    .withBlend(BlendFunction.TRANSLUCENT)
+                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthWrite(false)
+                    .withCull(false)
+                    .build()
+    );
+
     private static final Vector4f COLOR_MODULATOR = new Vector4f(1f, 1f, 1f, 1f);
     private static final Vector3f MODEL_OFFSET = new Vector3f(0, 0, 0);
     private static final Matrix4f TEXTURE_MATRIX = new Matrix4f();
-    private static final int BUFFER_SIZE = 128;
+    private static final int BUFFER_SIZE = 160;
 
     private GpuBuffer uniformBuffer;
     private GpuBuffer dummyVertexBuffer;
@@ -66,6 +83,8 @@ public class BlurPipeline {
     private int lastHeight = 0;
 
     private boolean initialized = false;
+    private boolean backdropCaptured;
+    private GpuTextureView backdropView;
 
     private int getFixedScaledWidth() {
         MinecraftClient client = MinecraftClient.getInstance();
@@ -127,6 +146,50 @@ public class BlurPipeline {
     public void drawBlur(float x, float y, float width, float height,
                          float radius, float[] radii, int color) {
 
+        draw(x, y, width, height, radius, radii, color, false, false, 1, null);
+    }
+
+    public void drawGlass(float x, float y, float width, float height, float radius, float[] radii, int color) {
+        draw(x, y, width, height, radius, radii, color, true, false, 1, null);
+    }
+
+    public boolean captureBackdrop() {
+        backdropCaptured = false;
+        if (rich.util.render.shader.PipelineWarmup.failed(GLASS_PIPELINE.getLocation())) return false;
+        var framebuffer = MinecraftClient.getInstance().getFramebuffer();
+        if (framebuffer == null || framebuffer.getColorAttachment() == null) return false;
+        ensureInitialized();
+        ensureCopyTexture(framebuffer.textureWidth, framebuffer.textureHeight);
+        RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(
+                framebuffer.getColorAttachment(), copyTexture, 0, 0, 0, 0, 0,
+                framebuffer.textureWidth, framebuffer.textureHeight);
+        backdropView = copyTextureView;
+        return backdropCaptured = true;
+    }
+
+    public boolean captureBackdrop(KawaseBlurPipeline kawase, int passes, float spread) {
+        if (!captureBackdrop()) return false;
+        if (passes > 0) {
+            var blurred = kawase.blur(copyTexture, copyTextureView, lastWidth, lastHeight, passes, spread);
+            if (blurred != null) backdropView = blurred;
+        }
+        return true;
+    }
+
+    public void drawBackdropGlass(float x, float y, float width, float height, float corner,
+                                  float blurRadius, int tint, float opacity, GlassAppearance look) {
+        var pose = rich.util.render.UiPose.current();
+        if (pose != rich.util.render.UiPose.IDENTITY) {
+            x = pose.x(x); y = pose.y(y); width *= pose.scale(); height *= pose.scale();
+            corner *= pose.scale(); opacity *= pose.opacity();
+        }
+        if (!backdropCaptured || opacity <= 0) return;
+        draw(x, y, width, height, blurRadius, new float[]{corner, corner, corner, corner},
+                tint, true, true, opacity, look);
+    }
+
+    private void draw(float x, float y, float width, float height,
+                      float radius, float[] radii, int color, boolean glass, boolean captured, float opacity, GlassAppearance look) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.getFramebuffer() == null) return;
         if (client.getFramebuffer().getColorAttachment() == null) return;
@@ -136,6 +199,7 @@ public class BlurPipeline {
         int fbWidth = client.getFramebuffer().textureWidth;
         int fbHeight = client.getFramebuffer().textureHeight;
 
+        if (captured && (fbWidth != lastWidth || fbHeight != lastHeight)) return;
         ensureCopyTexture(fbWidth, fbHeight);
 
         int fixedScreenWidth = getFixedScaledWidth();
@@ -145,11 +209,11 @@ public class BlurPipeline {
                 fixedScreenWidth,
                 fixedScreenHeight,
                 fbWidth, fbHeight,
-                FIXED_GUI_SCALE, radius, radii, color);
+                FIXED_GUI_SCALE, radius, radii, color, look, opacity);
 
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
 
-        encoder.copyTextureToTexture(
+        if (!captured) encoder.copyTextureToTexture(
                 client.getFramebuffer().getColorAttachment(),
                 copyTexture,
                 0, 0, 0, 0, 0,
@@ -173,15 +237,17 @@ public class BlurPipeline {
                 client.getFramebuffer().getDepthAttachmentView(),
                 OptionalDouble.empty())) {
 
-            renderPass.setPipeline(PIPELINE);
+            renderPass.setPipeline(glass ? GLASS_PIPELINE : PIPELINE);
             renderPass.setVertexBuffer(0, dummyVertexBuffer);
-            renderPass.bindTexture("Sampler0", copyTextureView, sampler);
+            if (glass) renderPass.bindTexture("OriginalScene", copyTextureView, sampler);
+            renderPass.bindTexture("Sampler0", captured ? backdropView : copyTextureView, sampler);
 
             RenderSystem.bindDefaultUniforms(renderPass);
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
             renderPass.setUniform("BlurData", uniformBuffer);
 
-            renderPass.draw(0, 6);
+            boolean timed = rich.util.render.FrameProfiler.startDraw(glass ? "Liquid Glass" : "Blur");
+            try { renderPass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
     }
 
@@ -189,7 +255,7 @@ public class BlurPipeline {
                                     float screenWidth, float screenHeight,
                                     int fbWidth, int fbHeight,
                                     float guiScale, float blurRadius,
-                                    float[] radii, int color) {
+                                    float[] radii, int color, GlassAppearance look, float opacity) {
         dataBuffer.clear();
 
         dataBuffer.putFloat(x);
@@ -204,8 +270,8 @@ public class BlurPipeline {
 
         dataBuffer.putFloat(fbWidth);
         dataBuffer.putFloat(fbHeight);
-        dataBuffer.putFloat(0);
-        dataBuffer.putFloat(0);
+        dataBuffer.putFloat(look == null ? 0 : look.shaderMode());
+        dataBuffer.putFloat(opacity);
 
         dataBuffer.putFloat(radii[0]);
         dataBuffer.putFloat(radii[1]);
@@ -221,6 +287,13 @@ public class BlurPipeline {
         dataBuffer.putFloat(b);
         dataBuffer.putFloat(a);
 
+        if (look != null) look.writeOptics(dataBuffer);
+        else {
+            dataBuffer.putFloat(1).putFloat(1).putFloat(0).putFloat(0);
+            dataBuffer.putFloat(1).putFloat(1).putFloat(1).putFloat(0);
+            dataBuffer.putFloat(1).putFloat(243).putFloat(1).putFloat(1);
+        }
+        if (look == null) dataBuffer.putLong(0).putLong(0).putLong(0).putLong(0);
         dataBuffer.flip();
 
         int size = dataBuffer.remaining();
@@ -257,6 +330,7 @@ public class BlurPipeline {
             copyTexture.close();
             copyTexture = null;
         }
+        backdropCaptured = false;
         lastWidth = 0;
         lastHeight = 0;
         initialized = false;

@@ -23,6 +23,8 @@ import rich.util.animations.Direction;
 @Setter
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class ModuleStructure extends SettingRepository implements IMinecraft {
+    rich.modules.module.setting.implement.BooleanSetting hideFromKeybinds =
+            new rich.modules.module.setting.implement.BooleanSetting("Не отображать в списке Keybinds", "Скрыть строку HUD без отключения клавиши").setValue(false);
     String name;
     String description;
     ModuleCategory category;
@@ -77,7 +79,7 @@ public class ModuleStructure extends SettingRepository implements IMinecraft {
             Notifications notifications = Notifications.getInstance();
 
             if (hud != null && hud.isState() && notifications != null) {
-                if (hud.interfaceSettings.isSelected("Notifications")) {
+                if (hud.interfaceSettings.isSelected("Notifications") || (hud.widgets.isSelected("Dynamic Island") && hud.islandAlerts.isValue())) {
                     if (state) {
                         notifications.addNotification("Feature "  + name + " - enabled!", 2000);
                     } else {

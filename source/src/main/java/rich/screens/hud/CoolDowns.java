@@ -293,7 +293,7 @@ public class CoolDowns extends AbstractHudElement {
         Fonts.ICONS.draw("D", badgeX + 2.5f, badgeY + 1.5f, 9, ClickGuiPalette.textMuted(alphaFactor));
         Fonts.BOLD.draw("CoolDowns", x + 8, y + 6.5f, 6, ClickGuiPalette.textPrimary(alphaFactor));
 
-        int moduleOffset = 23;
+        float moduleOffset = 23;
         float timerBoxWidth = fixedTimerWidth + 4;
         float fixedTimerBoxX = x + getWidth() - timerBoxWidth - 9.5f;
 
@@ -356,7 +356,7 @@ public class CoolDowns extends AbstractHudElement {
                 float durationX = fixedTimerBoxX + (timerBoxWidth - durationWidth) / 2;
                 Fonts.BOLD.draw(duration, durationX + 1, y + moduleOffset, 6, ClickGuiPalette.textMuted(aMul));
 
-                moduleOffset += (int) (animation * 11);
+                moduleOffset += animation * 11;
             }
         }
 

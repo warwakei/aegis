@@ -92,6 +92,11 @@ public class RectPipeline {
     public void drawRect(float x, float y, float width, float height,
                          int[] colors, float[] radii, float innerBlur,
                          int shadowColor, float shadowOffsetX, float shadowOffsetY, float shadowRadius) {
+        var pose = rich.util.render.UiPose.current();
+        if (pose != rich.util.render.UiPose.IDENTITY) {
+            x = pose.x(x); y = pose.y(y); width *= pose.scale(); height *= pose.scale();
+            colors = pose.colors(colors); radii = pose.sizes(radii); shadowColor = pose.color(shadowColor);
+        }
 
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.getFramebuffer() == null) return;
@@ -244,7 +249,8 @@ public class RectPipeline {
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
             renderPass.setUniform("RectData", uniformBuffer);
 
-            renderPass.draw(0, 6);
+            boolean timed = rich.util.render.FrameProfiler.startDraw("Rect");
+            try { renderPass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
     }
 

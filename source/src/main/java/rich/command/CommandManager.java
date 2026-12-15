@@ -43,6 +43,10 @@ public class CommandManager {
         registerCommand(new WayCommand());
         registerCommand(new StaffCommand());
         registerCommand(new BlockESPCommand());
+        registerCommand(new VibeCommand());
+        registerCommand(new NotifyCommand());
+        registerCommand(new SetCommand());
+        registerCommand(new DebugSnapshotCommand());
 
         EventManager.register(this);
     }
@@ -123,7 +127,8 @@ public class CommandManager {
         Command command = getCommand(commandName);
         if (command != null) {
             try {
-                command.execute(commandName, args);
+                if (command instanceof SetCommand set) set.raw(input.stripLeading().substring(commandName.length()));
+                else command.execute(commandName, args);
                 return true;
             } catch (Exception e) {
                 sendError("Ошибка при выполнении команды: " + e.getMessage());

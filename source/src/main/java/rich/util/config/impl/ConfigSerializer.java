@@ -2,6 +2,7 @@ package rich.util.config.impl;
 
 import com.google.gson.*;
 import rich.Initialization;
+import rich.screens.dropdown.DropdownAppearance;
 import rich.modules.module.ModuleRepository;
 import rich.modules.module.ModuleStructure;
 import rich.modules.module.setting.Setting;
@@ -33,6 +34,13 @@ public class ConfigSerializer {
         }
 
         root.add("modules", modulesJson);
+        JsonObject experimentalGui = new JsonObject();
+        for (Setting setting : DropdownAppearance.configSettings()) {
+            JsonElement value = serializeSetting(setting);
+            if (value != null) experimentalGui.add(setting.getName(), value);
+        }
+        root.add("experimentalGui", experimentalGui);
+        root.add("set", rich.command.SetOptions.save());
         root.add("autobuy", serializeAutoBuy());
         root.addProperty("version", "2.0");
         root.addProperty("timestamp", System.currentTimeMillis());
@@ -82,7 +90,7 @@ public class ConfigSerializer {
         return moduleJson;
     }
 
-    private JsonElement serializeSetting(Setting setting) {
+    static JsonElement serializeSetting(Setting setting) {
         if (setting instanceof BooleanSetting boolSetting) {
             return new JsonPrimitive(boolSetting.isValue());
         }
@@ -136,6 +144,7 @@ public class ConfigSerializer {
         try {
             JsonObject root = JsonParser.parseString(json).getAsJsonObject();
 
+            rich.command.SetOptions.load(root.get("set"));
             if (root.has("modules")) {
                 JsonObject modulesJson = root.getAsJsonObject("modules");
                 ModuleRepository repository = getModuleRepository();
@@ -148,6 +157,16 @@ public class ConfigSerializer {
                                 Logger.error("ConfigSystem: Invalid module '" + module.getName() + "': " + e.getMessage());
                             }
                         }
+                    }
+                }
+            }
+
+            if (root.get("experimentalGui") instanceof JsonObject experimentalGui) {
+                for (Setting setting : DropdownAppearance.configSettings()) {
+                    if (experimentalGui.has(setting.getName())) {
+                        deserializeSetting(setting, experimentalGui.get(setting.getName()));
+                    } else if (setting instanceof rich.util.render.GlassTheme.Picker picker) {
+                        picker.selected("Custom");
                     }
                 }
             }
@@ -198,6 +217,8 @@ public class ConfigSerializer {
             for (Setting setting : module.settings()) {
                 if (settingsJson.has(setting.getName())) {
                     deserializeSetting(setting, settingsJson.get(setting.getName()));
+                } else if (setting instanceof rich.util.render.GlassTheme.Picker picker) {
+                    picker.selected("Custom");
                 }
             }
         }
@@ -207,7 +228,7 @@ public class ConfigSerializer {
         }
     }
 
-    private void deserializeSetting(Setting setting, JsonElement element) {
+    static void deserializeSetting(Setting setting, JsonElement element) {
         try {
             if (setting instanceof BooleanSetting boolSetting) {
                 boolSetting.setValue(element.getAsBoolean());

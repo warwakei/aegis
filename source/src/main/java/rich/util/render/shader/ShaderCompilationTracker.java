@@ -14,12 +14,6 @@ public class ShaderCompilationTracker {
     private static final AtomicLong shaderStartTime = new AtomicLong(0);
     private static final AtomicLong totalCompilationTime = new AtomicLong(0);
 
-    public static final int TOTAL_PIPELINES = 11;
-
-    static {
-        totalShaders.set(TOTAL_PIPELINES);
-    }
-
     public interface CompilationCallback {
         void onProgress(int compiled, int total, String currentShader, long elapsedMs);
     }
@@ -35,18 +29,18 @@ public class ShaderCompilationTracker {
     }
 
     public static void beginTracking(int total) {
-        totalShaders.set(Math.max(1, total));
+        totalShaders.set(Math.max(0, total));
         beginTracking();
     }
 
     public static void startCompilation(String shaderName) {
         currentShader.set(shaderName);
-        shaderStartTime.set(System.currentTimeMillis());
+        shaderStartTime.set(System.nanoTime());
         notifyProgress();
     }
 
     public static void completeShader() {
-        long elapsed = System.currentTimeMillis() - shaderStartTime.get();
+        long elapsed = System.nanoTime() - shaderStartTime.get();
         totalCompilationTime.addAndGet(elapsed);
         compiledShaders.incrementAndGet();
         notifyProgress();
@@ -76,7 +70,7 @@ public class ShaderCompilationTracker {
     }
 
     public static long getShaderCompilationTime() {
-        return totalCompilationTime.get();
+        return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(totalCompilationTime.get());
     }
 
     private static void notifyProgress() {

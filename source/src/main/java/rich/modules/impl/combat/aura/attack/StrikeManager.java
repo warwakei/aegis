@@ -322,7 +322,7 @@ public class StrikeManager implements IMinecraft {
 
     private boolean shouldWaitForEating() {
         Aura aura = Aura.getInstance();
-        return aura.options.isSelected("ÐÐµ Ð±Ð¸Ñ‚ÑŒ ÐµÑÐ»Ð¸ ÐµÑˆÑŒ") && isPlayerEating();
+        return aura.options.isSelected("Не бить если ешь") && isPlayerEating();
     }
 
     private boolean isInWater() {
@@ -483,32 +483,10 @@ public class StrikeManager implements IMinecraft {
 
         // умные криты: надёжная чек чтобы не
         if (smartCritsEnabled) {
-            // на земле не атакуем — это
-            if (mc.player.isOnGround()) {
-                return false;
-            }
-
-            // восходящее движение — не атакуем
-            if (isAscending()) {
-                return false;
-            }
-
-            // чек что падаем с достаточным falldistance
-            if (mc.player.fallDistance > 0.5 && isDescending()) {
-                return true;
-            }
-
-            // чек симуляцией: будет ли крит в ближайшие тики (глубина по слайдеру)
-            if (futureCritCheck(Aura.getInstance().getSimDepth().getInt(), smartCritsEnabled)) {
-                return true;
-            }
-
-            // если только начали падение (velocityy ~0)
-            if (mc.player.fallDistance > 0.0F && Math.abs(mc.player.getVelocity().y) < 0.08) {
-                return true;
-            }
-
-            return false;
+            if (mc.player.hasVehicle() || mc.player.isGliding() || mc.player.isTouchingWater()
+                    || mc.player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.BLINDNESS)) return true;
+            return SmartTiming.ready(mc.player.isOnGround(), mc.options.jumpKey.isPressed(),
+                    mc.player.getVelocity().y, mc.player.fallDistance);
         }
 
         // обычные криты: только идеальный крит
@@ -585,14 +563,15 @@ public class StrikeManager implements IMinecraft {
         preAttackEntity(config);
 
         boolean wasSprinting = mc.player.isSprinting();
-        boolean shouldReset = wasSprinting && shouldResetSprintForCrit();
+        boolean shouldReset = wasSprinting && !mc.player.isOnGround() && shouldResetSprintForCrit();
 
         if (shouldReset) {
-            if (Aura.getInstance().getResetSprintMode().isSelected("ÐŸÐ°ÐºÐµÑ‚Ð½Ñ‹Ð¹")) {
+            if (Aura.getInstance().getResetSprintMode().isSelected("Пакетный")) {
                 mc.getNetworkHandler()
                         .sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
             } else {
-                mc.options.sprintKey.setPressed(false);
+                mc.player.setSprinting(false);
+                mc.player.sendSprintingPacket();
             }
         }
 
@@ -602,11 +581,11 @@ public class StrikeManager implements IMinecraft {
                 mc.player.distanceTo(config.getTarget()), true, "Attack executed", whileCond);
 
         if (shouldReset) {
-            if (Aura.getInstance().getResetSprintMode().isSelected("ÐŸÐ°ÐºÐµÑ‚Ð½Ñ‹Ð¹")) {
+            if (Aura.getInstance().getResetSprintMode().isSelected("Пакетный")) {
                 mc.getNetworkHandler()
                         .sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_SPRINTING));
             } else {
-                mc.options.sprintKey.setPressed(true);
+                if (mc.options.sprintKey.isPressed() && mc.player.forwardSpeed > 0) mc.player.setSprinting(true);
             }
         }
     }
@@ -685,11 +664,12 @@ public class StrikeManager implements IMinecraft {
         boolean shouldReset = wasSprinting && shouldResetSprintForCrit();
 
         if (shouldReset) {
-            if (Aura.getInstance().getResetSprintMode().isSelected("ÐŸÐ°ÐºÐµÑ‚Ð½Ñ‹Ð¹")) {
+            if (Aura.getInstance().getResetSprintMode().isSelected("Пакетный")) {
                 mc.getNetworkHandler()
                         .sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
             } else {
-                mc.options.sprintKey.setPressed(false);
+                mc.player.setSprinting(false);
+                mc.player.sendSprintingPacket();
             }
         }
 
@@ -698,11 +678,11 @@ public class StrikeManager implements IMinecraft {
                 mc.player.distanceTo(config.getTarget()), true, "Mace attack executed", whileCond);
 
         if (shouldReset) {
-            if (Aura.getInstance().getResetSprintMode().isSelected("ÐŸÐ°ÐºÐµÑ‚Ð½Ñ‹Ð¹")) {
+            if (Aura.getInstance().getResetSprintMode().isSelected("Пакетный")) {
                 mc.getNetworkHandler()
                         .sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_SPRINTING));
             } else {
-                mc.options.sprintKey.setPressed(true);
+                if (mc.options.sprintKey.isPressed() && mc.player.forwardSpeed > 0) mc.player.setSprinting(true);
             }
         }
     }
@@ -841,22 +821,23 @@ public class StrikeManager implements IMinecraft {
         boolean shouldReset = wasSprinting && shouldResetSprintForCrit();
 
         if (shouldReset) {
-            if (Aura.getInstance().getResetSprintMode().isSelected("ÐŸÐ°ÐºÐµÑ‚Ð½Ñ‹Ð¹")) {
+            if (Aura.getInstance().getResetSprintMode().isSelected("Пакетный")) {
                 mc.getNetworkHandler()
                         .sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
             } else {
-                mc.options.sprintKey.setPressed(false);
+                mc.player.setSprinting(false);
+                mc.player.sendSprintingPacket();
             }
         }
 
         executeAttack(config);
 
         if (shouldReset) {
-            if (Aura.getInstance().getResetSprintMode().isSelected("ÐŸÐ°ÐºÐµÑ‚Ð½Ñ‹Ð¹")) {
+            if (Aura.getInstance().getResetSprintMode().isSelected("Пакетный")) {
                 mc.getNetworkHandler()
                         .sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_SPRINTING));
             } else {
-                mc.options.sprintKey.setPressed(true);
+                if (mc.options.sprintKey.isPressed() && mc.player.forwardSpeed > 0) mc.player.setSprinting(true);
             }
         }
     }
@@ -949,6 +930,7 @@ public class StrikeManager implements IMinecraft {
                 return true;
 
             // горизонт: максимум из запроса и глубины симуляции (упреждение ротации)
+            if (smartCritsEnabled && canCritNow()) return true;
             return futureCritCheck(Math.max(ticks, aura.getSimDepth().getInt()), smartCritsEnabled);
         }
 
@@ -978,6 +960,7 @@ public class StrikeManager implements IMinecraft {
 
         if (ticks > 0) {
             // горизонт: максимум из запроса и глубины симуляции
+            if (smartCritsEnabled && canCritNow()) return true;
             return futureCritCheck(Math.max(ticks, aura.getSimDepth().getInt()), smartCritsEnabled);
         }
 

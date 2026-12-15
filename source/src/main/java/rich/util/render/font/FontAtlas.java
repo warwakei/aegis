@@ -56,9 +56,20 @@ public class FontAtlas {
     }
 
     private void doLoad() {
+        read(MinecraftClient.getInstance().getResourceManager().getResource(jsonId));
+    }
+
+    // Only the new, unpublished atlas is touched on the worker thread.
+    FontAtlas reload(Optional<Resource> source) {
+        FontAtlas next = new FontAtlas(jsonId, textureId);
+        next.read(source);
+        return next;
+    }
+
+    Identifier metadata() { return jsonId; }
+
+    private void read(Optional<Resource> resourceOpt) {
         try {
-            Optional<Resource> resourceOpt = MinecraftClient.getInstance()
-                    .getResourceManager().getResource(jsonId);
 
             if (resourceOpt.isEmpty()) {
                 LOGGER.warn("Font JSON not found: {}", jsonId);
@@ -75,6 +86,7 @@ public class FontAtlas {
                 LOGGER.info("Loaded font: {} with {} glyphs", jsonId, glyphs.size());
             }
         } catch (Exception e) {
+            glyphs.clear();
             LOGGER.error("Failed to load font: {}", jsonId, e);
             loaded.set(true);
         }

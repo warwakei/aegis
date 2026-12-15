@@ -6,6 +6,8 @@ import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 public class FontRenderer {
 
@@ -34,15 +36,36 @@ public class FontRenderer {
         }
     }
 
+    private final Map<String, CompletableFuture<FontAtlas>> pending = new HashMap<>();
+
     public void initialize() {
-        if (initialized) return;
-        LOGGER.info("Initializing {} fonts...", fonts.size());
-        long startTime = System.currentTimeMillis();
-        for (Map.Entry<String, FontAtlas> entry : fonts.entrySet()) {
-            entry.getValue().forceLoad();
-        }
+        if (!initialized) reload(java.util.concurrent.ForkJoinPool.commonPool());
+    }
+
+    public void reload(Executor executor) {
+        pending.values().forEach(job -> job.cancel(false));
+        pending.clear();
+        var resources = net.minecraft.client.MinecraftClient.getInstance().getResourceManager();
+        fonts.forEach((name, atlas) -> {
+            var source = resources.getResource(atlas.metadata());
+            if (source.isEmpty()) return;
+            pending.put(name, CompletableFuture.supplyAsync(() -> atlas.reload(source), executor));
+        });
         initialized = true;
-        LOGGER.info("All fonts initialized in {}ms", System.currentTimeMillis() - startTime);
+    }
+
+    /** Publish complete atlases at a frame boundary; retain old glyphs on bad reloads. */
+    public void publishReady() {
+        if (pending.isEmpty()) return;
+        pending.entrySet().removeIf(entry -> {
+            var job = entry.getValue();
+            if (!job.isDone()) return false;
+            if (!job.isCompletedExceptionally()) {
+                FontAtlas next = job.getNow(null);
+                if (next != null && next.getGlyphCount() > 0) fonts.put(entry.getKey(), next);
+            } else LOGGER.warn("Atlas reload failed for {}", entry.getKey());
+            return true;
+        });
     }
 
     public boolean isInitialized() {
@@ -105,10 +128,13 @@ public class FontRenderer {
     public float getLineHeight(String fontName, float size) {
         FontAtlas atlas = fonts.get(fontName);
         if (atlas == null) return size;
+        atlas.ensureLoaded();
         return (atlas.getLineHeight() / atlas.getFontSize()) * size;
     }
 
     public void close() {
+        pending.values().forEach(job -> job.cancel(false));
+        pending.clear();
         pipeline.close();
         fonts.clear();
         initialized = false;

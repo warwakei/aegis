@@ -135,7 +135,12 @@ public final class EventManager {
 
     private static void invoke(MethodData data, Event argument) {
         try {
-            data.target().invoke(data.source(), argument);
+            long timing = rich.util.render.FrameProfiler.start(data.source());
+            try {
+                data.target().invoke(data.source(), argument);
+            } finally {
+                rich.util.render.FrameProfiler.finish(data.source(), timing);
+            }
         } catch (IllegalAccessException e) {
             String errorMessage = "Illegal access to method. ";
             errorMessage += "Method: " + data.target().getName() + ", ";

@@ -28,12 +28,16 @@ public class Drag {
     private static final Map<HudElement, SweepAnim> sweepAnimations = new HashMap<>();
     private static final Map<HudElement, Boolean> wasHovered = new HashMap<>();
 
+    public static double coordinate(double value) {
+        return value * MinecraftClient.getInstance().getWindow().getScaleFactor() / 2.0;
+    }
+
     public static void onDraw(DrawContext context, int mouseX, int mouseY, float delta, boolean isChatScreen) {
         HudManager hudManager = getHudManager();
         if (hudManager == null) return;
 
         Hud hud = Hud.getInstance();
-        if (hud == null || !hud.isState()) return;
+        if (hud == null || (!hud.isState() && !hud.experimental())) return;
 
         if (!isChatScreen) {
             if (draggingElement != null) {
@@ -44,14 +48,24 @@ public class Drag {
             wasHovered.clear();
         }
 
+        mouseX = (int)coordinate(mouseX);
+        mouseY = (int)coordinate(mouseY);
         if (isChatScreen && draggingElement != null) {
-            draggingElement.setX(mouseX - startX);
-            draggingElement.setY(mouseY - startY);
+            int x = mouseX - startX;
+            int y = mouseY - startY;
+            if (hud.experimental()) {
+                var win = MinecraftClient.getInstance().getWindow();
+                float scale = hud.widgetScale.getValue()/100f;
+                x = Math.clamp(x,0,Math.max(0,win.getFramebufferWidth()/2-Math.round(draggingElement.getWidth()*scale)));
+                y = Math.clamp(y,0,Math.max(0,win.getFramebufferHeight()/2-Math.round(draggingElement.getHeight()*scale)));
+            }
+            draggingElement.setX(x);
+            draggingElement.setY(y);
         }
 
         hudManager.render(context, delta, mouseX, mouseY);
 
-        if (isChatScreen) {
+        if (isChatScreen && !hud.experimental()) {
             for (HudElement element : hudManager.getEnabledElements()) {
                 if (!element.visible()) {
                     sweepAnimations.remove(element);
@@ -109,15 +123,16 @@ public class Drag {
             HudManager hudManager = getHudManager();
             if (hudManager == null) return;
 
-            double mouseX = click.x();
-            double mouseY = click.y();
+            double mouseX = coordinate(click.x());
+            double mouseY = coordinate(click.y());
 
             HudElement element = hudManager.getElementAt(mouseX, mouseY);
             if (element != null) {
                 if (element instanceof AbstractHudElement abstractElement && abstractElement.isDraggable()) {
                     draggingElement = element;
-                    startX = (int) mouseX - element.getX();
-                    startY = (int) mouseY - element.getY();
+                    var pose = hudManager.displayedPose(element);
+                    startX = (int) mouseX - Math.round(pose.x(element.getX()));
+                    startY = (int) mouseY - Math.round(pose.y(element.getY()));
                 }
             }
         }
@@ -138,6 +153,8 @@ public class Drag {
         sweepAnimations.clear();
         wasHovered.clear();
     }
+
+    static boolean dragging(HudElement element) { return draggingElement == element; }
 
     public static boolean isDragging() {
         return draggingElement != null;

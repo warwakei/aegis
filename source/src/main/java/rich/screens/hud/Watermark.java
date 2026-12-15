@@ -9,6 +9,9 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 
 public class Watermark extends AbstractHudElement {
+    private float fpsNumberWidth = Float.NaN;
+    private float timeWidth = Float.NaN;
+
 
     private String lastFps = "";
     private String oldFps = "";
@@ -66,9 +69,9 @@ public class Watermark extends AbstractHudElement {
         float timeAnimation = Math.min(1.0f, (currentTime - timeAnimationStart) / (float) ANIMATION_DURATION);
 
         float usernameWidth = Fonts.BOLD.getWidth(username, 6);
-        float fpsNumberWidth = Fonts.BOLD.getWidth(fpsNumber, 6);
+        fpsNumberWidth = HudStyle.follow(fpsNumberWidth,Fonts.BOLD.getWidth(fpsNumber, 6));
         float fpsTextWidth = Fonts.BOLD.getWidth(fpsText, 6);
-        float timeWidth = Fonts.BOLD.getWidth(time, 6);
+        timeWidth = HudStyle.follow(timeWidth,Fonts.BOLD.getWidth(time, 6));
 
         float totalWidth = usernameWidth + fpsNumberWidth + fpsTextWidth + timeWidth + 97;
 
@@ -112,7 +115,7 @@ public class Watermark extends AbstractHudElement {
     }
 
     private void drawAnimatedTextPerChar(String newText, String oldText, float x, float y, float size, float progress) {
-        if (oldText.isEmpty() || progress >= 1.0f) {
+        if (oldText.isEmpty() || progress >= 1.0f || HudStyle.reduced()) {
             Fonts.BOLD.draw(newText, x, y, size, new Color(255, 255, 255, 255).getRGB());
             return;
         }

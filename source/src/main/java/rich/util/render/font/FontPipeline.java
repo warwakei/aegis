@@ -143,6 +143,11 @@ public class FontPipeline {
 
     public void drawText(FontAtlas atlas, String text, float x, float y, float size, int color,
                          float outlineWidth, int outlineColor, float rotation) {
+        var pose = rich.util.render.UiPose.current();
+        if (pose != rich.util.render.UiPose.IDENTITY) {
+            x = pose.x(x); y = pose.y(y); size *= pose.scale();
+            color = pose.color(color); outlineColor = pose.color(outlineColor);
+        }
 
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.getFramebuffer() == null) return;
@@ -173,6 +178,7 @@ public class FontPipeline {
 
         float rotationRad = (float) Math.toRadians(rotation);
 
+        color = rich.screens.hud.HudStyle.themedText(color);
         int currentColor = color;
 
         int i = 0;
@@ -274,6 +280,7 @@ public class FontPipeline {
 
         float rotationRad = (float) Math.toRadians(rotation);
 
+        color = rich.screens.hud.HudStyle.themedText(color);
         int currentColor = color;
 
         int i = 0;
@@ -413,7 +420,8 @@ public class FontPipeline {
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
             renderPass.setUniform("FontData", uniformBuffer);
 
-            renderPass.draw(0, charBatch.size() * 6);
+            boolean timed = rich.util.render.FrameProfiler.startDraw("Font");
+            try { renderPass.draw(0, charBatch.size() * 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
 
         textureView.close();

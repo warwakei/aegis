@@ -24,7 +24,11 @@ import org.slf4j.LoggerFactory;
 import rich.events.api.EventHandler;
 import rich.events.api.types.Priority;
 import rich.events.impl.GameLeftEvent;
-import rich.events.impl.InputEvent;
+import rich.modules.impl.combat.aura.AngleConnection;
+import rich.modules.impl.combat.aura.AngleConfig;
+import rich.modules.impl.combat.aura.MathAngle;
+import rich.modules.impl.combat.aura.rotations.MatrixAngle;
+import rich.util.math.TaskPriority;
 import rich.events.impl.TickEvent;
 import rich.modules.module.ModuleStructure;
 import rich.modules.module.category.ModuleCategory;
@@ -37,9 +41,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.LinkedHashSet;
 
 public final class SchematicPrinter extends ModuleStructure {
-    private static final Direction[] HORIZONTAL = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
     private static final ClassValue<Boolean> INTERACTIVE = new ClassValue<>() {
         @Override protected Boolean computeValue(Class<?> type) {
             // Signatures survive remapping, unlike the names of vanilla's block-use methods.
@@ -54,21 +59,25 @@ public final class SchematicPrinter extends ModuleStructure {
         }
     };
 
-    private final SliderSettings delay = new SliderSettings("Задержка", "Пауза между установками в тиках").range(2, 20).setValue(4);
-    private final BooleanSetting walk = new BooleanSetting("Подходить к блокам", "Подходит по ровному полу без прыжков и спусков").setValue(false);
+    private final SliderSettings delay = new SliderSettings("Задержка", "Пауза между установками в тиках").range(5, 20).setValue(5);
+    private final AngleConfig rotationConfig = new AngleConfig(new MatrixAngle(), false, false);
     private final Map<BlockPos, Integer> retryAfter = new HashMap<>();
     private LitematicaBridge bridge;
     private ClientWorld world;
-    private BlockPos walkTarget;
     private int tick;
     private int nextScan;
+    private int chunkX = Integer.MIN_VALUE, chunkZ = Integer.MIN_VALUE;
+    private int scanY;
+    private boolean chunkScanReady;
+    private final Set<Item> chunkMaterials = new LinkedHashSet<>();
+    private final Set<Item> scanMaterials = new LinkedHashSet<>();
 
     private record Material(Hand hand, int slot, ItemStack stack, boolean creative) {}
     private record Target(BlockPos pos, BlockState state, Material material) {}
 
     public SchematicPrinter() {
         super("SchematicPrinter", "Ставит блоки видимой схемы Litematica из хотбара, второй руки или креатива", ModuleCategory.PLAYER);
-        settings(delay, walk);
+        settings(delay);
     }
 
     @Override public void deactivate() { clear(); }
@@ -78,9 +87,13 @@ public final class SchematicPrinter extends ModuleStructure {
     private void clear() {
         retryAfter.clear();
         world = null;
-        walkTarget = null;
         tick = 0;
         nextScan = 0;
+        chunkX = Integer.MIN_VALUE;
+        chunkZ = Integer.MIN_VALUE;
+        chunkMaterials.clear();
+        scanMaterials.clear();
+        chunkScanReady = false;
     }
 
     @EventHandler
@@ -96,8 +109,7 @@ public final class SchematicPrinter extends ModuleStructure {
         if (mc.currentScreen != null || mc.player.currentScreenHandler != mc.player.playerScreenHandler
                 || mc.player.isSpectator() || mc.player.isUsingItem() || mc.options.useKey.isPressed()
                 || mc.options.attackKey.isPressed()) {
-            walkTarget = null;
-            return;
+                return;
         }
 
         if (!FabricLoader.getInstance().isModLoaded("litematica")) {
@@ -109,13 +121,15 @@ public final class SchematicPrinter extends ModuleStructure {
             if (bridge == null) bridge = new LitematicaBridge();
             var schematic = bridge.visibleWorld();
             if (schematic == null) {
-                walkTarget = null;
-                return;
+                        return;
             }
+            var layer = bridge.currentLayer();
+            scanChunk(schematic, layer);
+            if (mc.player.isCreative() && chunkScanReady) stockHotbar();
             if (++tick < nextScan) return;
             nextScan = tick + delay.getInt();
             retryAfter.values().removeIf(until -> until <= tick);
-            placeOrApproach(schematic, bridge.currentLayer());
+            placeOrApproach(schematic, layer);
         } catch (ReflectiveOperationException | LinkageError e) {
             ChatMessage.brandmessage("SchematicPrinter: эта версия Litematica несовместима");
             LoggerFactory.getLogger(SchematicPrinter.class).warn("Cannot read Litematica schematic", e);
@@ -124,15 +138,72 @@ public final class SchematicPrinter extends ModuleStructure {
         }
     }
 
+    private void scanChunk(net.minecraft.world.World schematic, LitematicaBridge.Layer layer) throws ReflectiveOperationException {
+        int x = mc.player.getBlockPos().getX() >> 4;
+        int z = mc.player.getBlockPos().getZ() >> 4;
+        if (x != chunkX || z != chunkZ) {
+            chunkX = x;
+            chunkZ = z;
+            scanY = world.getBottomY();
+            chunkMaterials.clear();
+            scanMaterials.clear();
+            chunkScanReady = false;
+        }
+        BlockPos chunkOrigin = new BlockPos(x << 4, world.getBottomY(), z << 4);
+        if (!world.isChunkLoaded(chunkOrigin) || !schematic.isChunkLoaded(chunkOrigin)) return;
+        int top = world.getTopYInclusive();
+        for (int slice = 0; slice < 8 && scanY <= top; slice++, scanY++) {
+            for (int dx = 0; dx < 16; dx++) for (int dz = 0; dz < 16; dz++) {
+                BlockPos pos = new BlockPos((x << 4) + dx, scanY, (z << 4) + dz);
+                BlockState state = schematic.getBlockState(pos);
+                if (!state.isAir() && !state.hasBlockEntity() && !state.contains(Properties.DOUBLE_BLOCK_HALF)
+                        && !state.contains(Properties.BED_PART) && world.getBlockState(pos).isAir()
+                        && layer.includes(pos) && state.getBlock().asItem() instanceof BlockItem) {
+                    scanMaterials.add(state.getBlock().asItem());
+                }
+            }
+        }
+        if (scanY > top) {
+            chunkMaterials.clear();
+            chunkMaterials.addAll(scanMaterials);
+            chunkScanReady = true;
+            scanMaterials.clear();
+            scanY = world.getBottomY();
+        }
+    }
+
+    private void stockHotbar() {
+        var inventory = mc.player.getInventory();
+        Set<Item> present = new LinkedHashSet<>();
+        for (int i = 0; i < 9; i++) {
+            ItemStack stack = inventory.getStack(i);
+            if (!stack.isEmpty() && chunkMaterials.contains(stack.getItem())) present.add(stack.getItem());
+        }
+        Item missing = null;
+        for (Item item : chunkMaterials) {
+            if (!present.contains(item)) { missing = item; break; }
+        }
+        for (int i = 0; i < 9; i++) {
+            ItemStack stack = inventory.getStack(i);
+            if (!stack.isEmpty() && chunkMaterials.contains(stack.getItem())) continue;
+            if (stack.isEmpty() && missing == null) continue;
+            for (var slot : mc.player.playerScreenHandler.slots) {
+                if (slot.inventory == inventory && slot.getIndex() == i) {
+                    mc.interactionManager.clickCreativeStack(missing == null ? ItemStack.EMPTY : new ItemStack(missing), slot.id);
+                    return;
+                }
+            }
+        }
+    }
+
     private void placeOrApproach(net.minecraft.world.World schematic, LitematicaBridge.Layer layer) throws ReflectiveOperationException {
-        walkTarget = null;
         boolean creative = mc.player.isCreative();
         Map<Item, Material> materials = availableMaterials();
         if (materials.isEmpty() && !creative) return;
-        double reach = mc.player.getBlockInteractionRange();
+        double reach = Math.min(3.0, mc.player.getBlockInteractionRange());
         Vec3d eye = mc.player.getEyePos();
         BlockPos center = mc.player.getBlockPos();
-        int scan = Math.min(8, (int) Math.ceil(reach) + (walk.isValue() ? 3 : 1));
+        int scan = (int) Math.ceil(reach) + 1;
         int vertical = Math.min(6, (int) Math.ceil(reach) + 1);
         var targets = new ArrayList<Target>();
         for (BlockPos pos : BlockPos.iterate(center.add(-scan, -vertical, -scan), center.add(scan, vertical, scan))) {
@@ -152,17 +223,15 @@ public final class SchematicPrinter extends ModuleStructure {
             if (Vec3d.ofCenter(target.pos()).squaredDistanceTo(eye) > (reach + 1) * (reach + 1)) break;
             var hit = findHit(target, eye, reach);
             if (hit == null) continue;
+            var aim = MathAngle.calculateAngle(hit.getPos());
+            AngleConnection.INSTANCE.rotateTo(aim, rotationConfig, TaskPriority.STANDARD, this);
+            if (AngleConnection.computeRotationDifference(AngleConnection.INSTANCE.getRotation(), aim) > 12.0) {
+                nextScan = tick + 1;
+                return;
+            }
             retryAfter.put(target.pos(), tick + 20);
             place(target.material(), hit);
             return;
-        }
-        if (walk.isValue() && mc.player.isOnGround()) {
-            for (Target target : targets) {
-                double distance = Vec3d.ofCenter(target.pos()).distanceTo(eye);
-                if (distance <= reach || distance > reach + 4) continue;
-                walkTarget = approach(center, target.pos());
-                if (walkTarget != null) break;
-            }
         }
     }
 
@@ -223,7 +292,20 @@ public final class SchematicPrinter extends ModuleStructure {
     /** Puts the stack into the selected hotbar slot as if it was picked from the creative inventory. */
     private boolean equipCreative(ItemStack stack) {
         int hotbarSlot = mc.player.getInventory().getSelectedSlot();
-        if (mc.player.getInventory().getStack(hotbarSlot).isOf(stack.getItem())) return true;
+        for (int slot = 0; slot < 9; slot++) {
+            if (mc.player.getInventory().getStack(slot).isOf(stack.getItem())) {
+                InventoryUtils.selectSlot(slot);
+                return true;
+            }
+        }
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack existing = mc.player.getInventory().getStack(slot);
+            if (existing.isEmpty() || !chunkMaterials.contains(existing.getItem())) {
+                hotbarSlot = slot;
+                break;
+            }
+        }
+        InventoryUtils.selectSlot(hotbarSlot);
         var slots = mc.player.playerScreenHandler.slots;
         for (int id = 0; id < slots.size(); id++) {
             var slot = slots.get(id);
@@ -234,37 +316,4 @@ public final class SchematicPrinter extends ModuleStructure {
         return false;
     }
 
-    private BlockPos approach(BlockPos from, BlockPos target) {
-        BlockPos best = null;
-        double distance = from.getSquaredDistance(target);
-        for (Direction direction : HORIZONTAL) {
-            BlockPos candidate = from.offset(direction);
-            double nextDistance = candidate.getSquaredDistance(target);
-            if (nextDistance < distance && standable(candidate)) {
-                best = candidate;
-                distance = nextDistance;
-            }
-        }
-        return best;
-    }
-
-    private boolean standable(BlockPos pos) {
-        if (!world.isChunkLoaded(pos) || !world.getWorldBorder().contains(pos)) return false;
-        BlockPos floor = pos.down();
-        var state = world.getBlockState(floor);
-        return !state.isOf(Blocks.MAGMA_BLOCK) && state.isFullCube(world, floor)
-                && world.getBlockState(pos).isAir() && world.getBlockState(pos.up()).isAir();
-    }
-
-    @EventHandler(Priority.LOW)
-    public void onInput(InputEvent event) {
-        if (!walk.isValue() || walkTarget == null || world != mc.world || mc.player == null || !mc.player.isOnGround()
-                || mc.currentScreen != null || !standable(walkTarget)) return;
-        var input = event.getInput();
-        if (input.forward() || input.backward() || input.left() || input.right() || input.jump() || input.sneak()) return;
-        Vec3d move = Vec3d.ofBottomCenter(walkTarget).subtract(mc.player.getEntityPos());
-        if (move.horizontalLengthSquared() < 0.0225) return;
-        mc.player.setYaw((float) Math.toDegrees(Math.atan2(-move.x, move.z)));
-        event.setDirectional(true, false, false, false, false, false, false);
-    }
 }

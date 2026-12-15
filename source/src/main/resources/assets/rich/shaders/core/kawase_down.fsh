@@ -8,39 +8,21 @@ out vec4 fragColor;
 
 uniform sampler2D Sampler0;
 
-float hash12(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
-}
-
 void main() {
-    vec2 taps[8] = vec2[](
-    vec2(-1.0, -1.0),
-    vec2( 1.0,  1.0),
-    vec2( 1.0, -1.0),
-    vec2(-1.0,  1.0),
-    vec2( 0.0,  1.0),
-    vec2( 0.0, -1.0),
-    vec2( 1.0,  0.0),
-    vec2(-1.0,  0.0)
-    );
-
-    vec2 halfpixel = texelSize * 0.5 * offset;
-    vec2 clampMin = vec2(0.005);
-    vec2 clampMax = vec2(0.995);
-
-    // dual filter: centre keeps four units of weight, ring taps one each
-    vec4 sum = texture(Sampler0, texCoord) * 4.0;
-
-    for (int i = 0; i < 8; i++) {
-        sum += texture(Sampler0, clamp(texCoord + taps[i] * halfpixel, clampMin, clampMax));
+    // Thirteen taps. The central box suppresses subpixel flicker; the outer
+    // ring catches fine, bright details before each 2x reduction.
+    vec2 stride = texelSize * max(0.55, offset);
+    vec3 sum = vec3(0.0);
+    for (int y = -2; y <= 2; ++y) {
+        for (int x = -2; x <= 2; ++x) {
+            if ((abs(x) + abs(y)) % 2 != 0) continue;
+            vec2 tap = vec2(float(x), float(y));
+            float r = dot(tap, tap);
+            float weight = r == 0.0 ? 4.0 : r == 2.0 ? 4.0 : r == 4.0 ? 2.0 : 1.0;
+            vec2 uv = clamp(texCoord + tap * stride, texelSize * 0.5, 1.0 - texelSize * 0.5);
+            vec3 c = texture(Sampler0, uv).rgb;
+            sum += weight * c * c;
+        }
     }
-
-    vec3 color = (sum / 12.0).rgb;
-
-    // dither: blurred gradients band badly on wide dark areas
-    color += (hash12(floor(texCoord * 4096.0)) - 0.5) * (1.0 / 255.0);
-
-    fragColor = vec4(clamp(color, vec3(0.0), vec3(1.0)), 1.0);
+    fragColor = vec4(sqrt(sum / 32.0), 1.0);
 }

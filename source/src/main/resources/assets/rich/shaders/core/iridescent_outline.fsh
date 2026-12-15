@@ -34,26 +34,17 @@ float hash12(vec2 p) {
 
 // walked position along the outline, 0..1
 float perimeterCoord(vec2 uv) {
-    float x = clamp(uv.x, 0.0, 1.0);
-    float y = clamp(uv.y, 0.0, 1.0);
-
-    float top = x;
-    float right = 1.0 + y;
-    float bottom = 2.0 + (1.0 - x);
-    float left = 3.0 + (1.0 - y);
-
-    float mTop = step(y, 0.0005);
-    float mBottom = step(0.9995, y);
-    float mLeft = step(x, 0.0005);
-    float mRight = step(0.9995, x);
-
-    float coord = left;
-    coord = mix(coord, top, mTop);
-    coord = mix(coord, bottom, mBottom);
-    coord = mix(coord, right, mRight);
-    coord = mix(coord, left, mLeft);
-
-    return fract(coord / 4.0);
+    // Project every fragment to the edge of the rectangle, not just pixels
+    // whose UV happens to be within 0.0005 of the boundary.
+    vec2 ray = uv * 2.0 - 1.0;
+    vec2 edge = 0.5 + 0.5 * ray / max(max(abs(ray.x), abs(ray.y)), 0.0001);
+    vec2 size = max(rectSize, vec2(1.0));
+    vec2 pt = edge * size;
+    float halfLength = size.x + size.y;
+    float along = abs(ray.x) > abs(ray.y)
+        ? (ray.x > 0.0 ? size.x + pt.y : 2.0 * halfLength - pt.y)
+        : (ray.y > 0.0 ? halfLength + size.x - pt.x : pt.x);
+    return fract(along / (2.0 * halfLength));
 }
 
 void main() {
@@ -65,12 +56,12 @@ void main() {
 
     float dist = roundedBoxSDF(center, halfSize, radii);
 
-    float pixelWidth = fwidth(dist);
+    float pixelWidth = 0.72 * length(vec2(dFdx(dist), dFdy(dist)));
     float smoothing = max(pixelWidth, 0.5 / guiScale);
 
     float outerEdge = smoothstep(-smoothing, smoothing, dist);
     float innerEdge = smoothstep(-smoothing, smoothing, dist + thickness);
-    float outlineMask = innerEdge * (1.0 - outerEdge);
+    float outlineMask = max(innerEdge - outerEdge, 0.0);
 
     if (outlineMask < 0.01) {
         discard;
@@ -110,9 +101,9 @@ void main() {
     col *= pulse;
 
     // sparse sparkle, keeps long outlines from looking too clean
-    float sparkle = step(0.985, hash12(floor(pixelCoord * 1.5) + vec2(t * 17.0, t * 9.0)));
-    float sparkleStreak = step(0.96, hash12(floor(pixelCoord * 3.0) + vec2(t * 23.0, t * 11.0)));
-    col += sparkle * 0.12 + sparkleStreak * 0.06;
+    float sparkle = step(0.985, hash12(floor(pixelCoord * 1.5)));
+    float sparkleStreak = step(0.96, hash12(floor(pixelCoord * 3.0)));
+    col += (sparkle * 0.12 + sparkleStreak * 0.06) * pulse;
     col = clamp(col, vec3(0.0), vec3(1.0));
 
     // gentle corner lift, corners catch the eye first
@@ -125,5 +116,5 @@ void main() {
     // dither the alpha, hue gradients band otherwise
     float alphaDither = (hash12(floor(pixelCoord * 0.5)) - 0.5) * (0.7 / 255.0);
 
-    outColor = vec4(col, outlineMask * alphaMul + alphaDither);
+    outColor = vec4(col, outlineMask * clamp(alphaMul + alphaDither, 0.0, 1.0));
 }

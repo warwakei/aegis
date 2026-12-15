@@ -23,6 +23,12 @@ public class HotKeys extends AbstractHudElement {
     private long lastKeyChange = 0;
     private String currentRandomKey = "NONE";
 
+    private static final class Entry {
+        float shown;
+        String bind;
+        final HudText label = new HudText();
+    }
+    private final java.util.LinkedHashMap<String,Entry> entries = new java.util.LinkedHashMap<>();
     private float animatedWidth = 80;
     private float animatedHeight = 23;
     private long lastUpdateTime = System.currentTimeMillis();
@@ -48,7 +54,7 @@ public class HotKeys extends AbstractHudElement {
         }
 
         keysList = Initialization.getInstance().getManager().getModuleProvider().getModuleStructures().stream()
-                .filter(module -> module.isState()
+                .filter(module -> module.isState() && !module.getHideFromKeybinds().isValue()
                         && module.getKey() != GLFW.GLFW_KEY_UNKNOWN)
                 .toList();
 
@@ -72,6 +78,7 @@ public class HotKeys extends AbstractHudElement {
     }
 
     private float lerp(float current, float target, float deltaTime) {
+        if (HudStyle.experimental()) return HudStyle.follow(current,target);
         float factor = (float) (1.0 - Math.pow(0.001, deltaTime * ANIMATION_SPEED));
         return current + (target - current) * factor;
     }
@@ -94,25 +101,25 @@ public class HotKeys extends AbstractHudElement {
         boolean hasActiveKeys = !keysList.isEmpty();
         boolean showExample = !hasActiveKeys && isChat(mc.currentScreen);
 
-        int offset = 23;
-        float targetWidth = 80;
-
+        java.util.Set<String> active = new java.util.HashSet<>();
         if (showExample) {
-            offset += 11;
-            String name = "Example Module";
-            String bind = "[" + currentRandomKey + "]";
-            float bindWidth = Fonts.BOLD.getWidth(bind, 6);
-            float nameWidth = Fonts.BOLD.getWidth(name, 6);
-            targetWidth = Math.max(nameWidth + bindWidth + 50, targetWidth);
-        } else {
-            for (ModuleStructure module : keysList) {
-                offset += 11;
-
-                String bind = "[" + KeyHelper.getKeyName(module.getKey()) + "]";
-                float bindWidth = Fonts.BOLD.getWidth(bind, 6);
-                float nameWidth = Fonts.BOLD.getWidth(module.getName(), 6);
-                targetWidth = Math.max(nameWidth + bindWidth + 50, targetWidth);
-            }
+            active.add("Example Module");
+            entries.computeIfAbsent("Example Module",k -> new Entry()).bind = "[" + currentRandomKey + "]";
+        }
+        for (ModuleStructure module: keysList) {
+            active.add(module.getName());
+            entries.computeIfAbsent(module.getName(),k -> new Entry()).bind = "[" + KeyHelper.getKeyName(module.getKey()) + "]";
+        }
+        float offset = 23;
+        float targetWidth = 80;
+        var it = entries.entrySet().iterator();
+        while (it.hasNext()) {
+            var item = it.next();
+            Entry row = item.getValue();
+            row.shown = HudStyle.follow(row.shown,active.contains(item.getKey())?1:0);
+            if (row.shown<=0) { it.remove(); continue; }
+            offset += 11*row.shown;
+            targetWidth = Math.max(targetWidth,Fonts.BOLD.getWidth(item.getKey(),6)+Fonts.BOLD.getWidth(row.bind,6)+50);
         }
 
         float targetHeight = offset + 2;
@@ -149,40 +156,20 @@ public class HotKeys extends AbstractHudElement {
         HudStyle.inset(badgeX, badgeY, 14, 12, 3, alphaFactor, HudStyle.Variant.ACCENT);
         Fonts.HUD_ICONS.draw("g", badgeX + 2, badgeY + 1, 10, ClickGuiPalette.textMuted(alphaFactor));
 
-        Fonts.BOLD.draw("Binds", x + 8, y + 6.5f, 6, ClickGuiPalette.textPrimary(alphaFactor));
+        HudStyle.heading("Binds", x + 8, y + 6.5f, ClickGuiPalette.textPrimary(alphaFactor));
 
-        int moduleOffset = 23;
-
-        if (showExample) {
-            String name = "Example Module";
-            String bind = "[" + currentRandomKey + "]";
-
-            float bindWidth = Fonts.BOLD.getWidth(bind, 6);
-
+        float moduleOffset = 23;
+        for (var item : entries.entrySet()) {
+            Entry row = item.getValue();
+            float bindWidth = Fonts.BOLD.getWidth(row.bind,6);
             float bindBoxX = x + getWidth() - bindWidth - 11.5f;
-
-            HudStyle.inset(bindBoxX, y + moduleOffset - 2f, bindWidth + 4, 9, 3, alphaFactor);
-            Render2D.rect(x + 8, y + moduleOffset - 1, 1f, 7,
-                    ClickGuiPalette.borderSubtle(alphaFactor), 1);
-            Fonts.BOLD.draw(name, x + 13, y + moduleOffset - 1.5f, 6,
-                    ClickGuiPalette.textPrimary(alphaFactor));
-            Fonts.BOLD.draw(bind, bindBoxX + 2, y + moduleOffset - 1, 6,
-                    ClickGuiPalette.textMuted(alphaFactor));
-        } else {
-            for (ModuleStructure module : keysList) {
-                String bind = "[" + KeyHelper.getKeyName(module.getKey()) + "]";
-
-                float bindWidth = Fonts.BOLD.getWidth(bind, 6);
-
-                float bindBoxX = x + getWidth() - bindWidth - 11.5f;
-
-                HudStyle.inset(bindBoxX, y + moduleOffset - 2f, bindWidth + 4, 9, 3, alphaFactor);
-                Render2D.rect(x + 8, y + moduleOffset - 1, 1f, 7, ClickGuiPalette.borderSubtle(alphaFactor), 1);
-                Fonts.BOLD.draw(module.getName(), x + 13, y + moduleOffset - 1.5f, 6, ClickGuiPalette.textPrimary(alphaFactor));
-                Fonts.BOLD.draw(bind, bindBoxX + 2, y + moduleOffset - 1, 6, ClickGuiPalette.textMuted(alphaFactor));
-
-                moduleOffset += 11;
-            }
+            float top = y + moduleOffset;
+            float a = row.shown*alphaFactor;
+            HudStyle.inset(bindBoxX,top-2,bindWidth+4,9,3,a);
+            Render2D.rect(x+8,top-1,1,7,ClickGuiPalette.borderSubtle(a),1);
+            Fonts.BOLD.draw(item.getKey(),x+13+4*(1-row.shown),top-1.5f,6,ClickGuiPalette.textPrimary(a));
+            row.label.draw(Fonts.BOLD,row.bind,bindBoxX+2,top-1,6,ClickGuiPalette.textMuted(a));
+            moduleOffset += 11*row.shown;
         }
 
         Scissor.disable();

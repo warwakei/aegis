@@ -63,6 +63,10 @@ public class Scissor {
      * старый сизор чтоб не сломалось
      */
     public static void enable(float x, float y, float width, float height, float guiScale) {
+        var pose = rich.util.render.UiPose.current();
+        if (pose != rich.util.render.UiPose.IDENTITY) {
+            x = pose.x(x); y = pose.y(y); width *= pose.scale(); height *= pose.scale();
+        }
         int windowHeight = mc.getWindow().getHeight();
 
         int scissorX = (int) (x * guiScale);
@@ -70,10 +74,10 @@ public class Scissor {
         int scissorWidth = (int) (width * guiScale);
         int scissorHeight = (int) (height * guiScale);
 
+        scissorWidth = Math.max(0, scissorWidth + Math.min(0,scissorX));
+        scissorHeight = Math.max(0, scissorHeight + Math.min(0,scissorY));
         scissorX = Math.max(0, scissorX);
         scissorY = Math.max(0, scissorY);
-        scissorWidth = Math.max(0, scissorWidth);
-        scissorHeight = Math.max(0, scissorHeight);
 
         if (!scissorStack.isEmpty()) {
             int[] parent = scissorStack.peek();

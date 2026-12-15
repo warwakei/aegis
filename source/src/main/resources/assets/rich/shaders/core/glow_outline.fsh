@@ -34,31 +34,32 @@ void main() {
 
     float dist = roundedBoxSDF(center, halfSize, radii);
 
-    float pixelWidth = fwidth(dist);
+    float pixelWidth = 0.72 * length(vec2(dFdx(dist), dFdy(dist)));
     float smoothing = max(pixelWidth, 0.5 / guiScale);
 
     float outerEdge = smoothstep(-smoothing, smoothing, dist);
     float innerEdge = smoothstep(-smoothing, smoothing, dist + thickness);
-    float outlineMask = innerEdge * (1.0 - outerEdge);
+    float outlineMask = max(innerEdge - outerEdge, 0.0);
 
     if (outlineMask < 0.01) {
         discard;
     }
 
-    vec2 normPos = pixelCoord / rectSize;
-    float diag = (normPos.x + (1.0 - normPos.y)) * 0.5;
+    // A diagonal wave should have constant speed in pixels even on tall windows.
+    float span = max(rectSize.x + rectSize.y, 1.0);
+    float diag = (pixelCoord.x + rectSize.y - pixelCoord.y) / span;
 
     // four-band light sweep travelling across the element
     float rayPos = progress * 1.50 - 0.25;
     float distToRay = abs(diag - rayPos);
 
-    float glowWidth = 0.105;
+    float glowWidth = clamp(15.0 / span, 0.045, 0.15);
     float glowSharp = exp(-distToRay * distToRay / (glowWidth * glowWidth));
     float glowSoft = exp(-distToRay * distToRay / ((glowWidth * 2.5) * (glowWidth * 2.5)));
     float glowWide = exp(-distToRay * distToRay / ((glowWidth * 5.0) * (glowWidth * 5.0)));
 
     // the ray leaves with soft fades at both ends instead of popping in
-    float progressFade = smoothstep(0.0, 0.10, progress) * smoothstep(1.0, 0.90, progress);
+    float progressFade = smoothstep(0.0, 0.10, progress) * (1.0 - smoothstep(0.90, 1.0, progress));
     glowSharp *= progressFade;
     glowSoft *= progressFade;
     glowWide *= progressFade;
@@ -67,9 +68,9 @@ void main() {
 
     // fine shimmer riding on the beam
     float shimmer = sin(distToRay * 40.0 + progress * 20.0) * 0.5 + 0.5;
-    float sparkle = hash12(pixelCoord + vec2(progress * 100.0, 0.0));
+    float sparkle = hash12(floor(pixelCoord * guiScale));
     float sparkleMask = step(0.97, sparkle) * max(0.0, 1.0 - abs(distToRay) * 3.0);
-    float sparkleEffect = sparkleMask * 0.10 * shimmer;
+    float sparkleEffect = sparkleMask * 0.10 * shimmer * progressFade;
 
     float finalAlpha = baseAlpha + glow * (1.0 - baseAlpha);
     finalAlpha = min(finalAlpha + sparkleEffect, 1.0);

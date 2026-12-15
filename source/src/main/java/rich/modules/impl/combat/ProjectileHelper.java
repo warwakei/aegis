@@ -1,414 +1,440 @@
 package rich.modules.impl.combat;
 
-import antidaunleak.api.annotation.Native;
+import net.minecraft.component.DataComponentTypes;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.passive.AnimalEntity;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.decoration.ArmorStandEntity;
+import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.BowItem;
 import net.minecraft.item.CrossbowItem;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.item.TridentItem;
+import net.minecraft.registry.tag.FluidTags;
+import net.minecraft.util.Hand;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
-import net.minecraft.world.World;
 import rich.events.api.EventHandler;
 import rich.events.api.types.EventType;
 import rich.events.impl.RotationUpdateEvent;
 import rich.modules.impl.combat.aura.Angle;
 import rich.modules.impl.combat.aura.AngleConfig;
 import rich.modules.impl.combat.aura.AngleConnection;
-import rich.modules.impl.combat.aura.target.TargetFinder;
-import rich.modules.impl.render.Particles;
 import rich.modules.module.ModuleStructure;
 import rich.modules.module.category.ModuleCategory;
-import rich.modules.module.setting.implement.MultiSelectSetting;
 import rich.modules.module.setting.implement.BooleanSetting;
+import rich.modules.module.setting.implement.MultiSelectSetting;
+import rich.modules.module.setting.implement.SelectSetting;
 import rich.modules.module.setting.implement.SliderSettings;
-import rich.util.math.MathUtils;
+import rich.util.Instance;
 import rich.util.math.TaskPriority;
 import rich.util.repository.friend.FriendUtils;
-import rich.util.Instance;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
-import java.util.stream.Collectors;
-import java.util.stream.StreamSupport;
 
 public class ProjectileHelper extends ModuleStructure {
-
-    public static ProjectileHelper getInstance() {
-        return Instance.get(ProjectileHelper.class);
-    }
-
-    private static final double ARROW_GRAVITY = 0.05;
-    private static final double ARROW_DRAG = 0.99;
-    private static final double MAX_SIMULATION_TICKS = 40;
-    private static final double HITBOX_EXPAND = 0.18;
+    private static final double[] AIM_HEIGHT_OFFSETS = {0, 0.18, -0.18, 0.34, -0.34};
 
     private final SliderSettings searchDistance = new SliderSettings("Дистанция поиска", "Радиус поиска цели вокруг игрока")
-            .setValue(16).range(5F, 64F);
-
+            .range(5F, 96F).setValue(48);
     private final SliderSettings fov = new SliderSettings("FOV", "Угол поиска цели вокруг прицела")
             .setValue(35).range(3F, 110F);
-
-    private final BooleanSetting autoShoot = new BooleanSetting("Авто-выстрел", "Выстреливает, когда лук полностью заряжен и аим завершен")
+    private final BooleanSetting autoShoot = new BooleanSetting("Авто-выстрел", "Выпускает заряженную стрелу при свободной траектории")
             .setValue(false);
-
     private final MultiSelectSetting targetType = new MultiSelectSetting("Тип таргета", "Фильтрует цели по типу")
             .value("Players", "Mobs", "Animals", "Armor Stand")
             .selected("Players", "Mobs", "Animals");
-
-    private final TargetFinder targetFinder = new TargetFinder();
+    private final SelectSetting priority = new SelectSetting("Приоритет", "Порядок выбора достижимых целей")
+            .value("Distance", "Crosshair", "Flight Time");
+    private final SliderSettings extraTicks = new SliderSettings("Поправка задержки", "Дополнительные тики движения цели")
+            .range(0f, 5f).setValue(0);
+    private final BooleanSetting terrain = new BooleanSetting("Рельеф", "Учитывать препятствия и падение цели").setValue(true);
+    private final java.util.Map<LivingEntity, TargetHistory> histories = new java.util.WeakHashMap<>();
+    private final BooleanSetting pingLead = new BooleanSetting("Задержка сети", "Дополнительное упреждение по пингу, до 4 тиков").setValue(false);
+    private final SliderSettings precision = new SliderSettings("Запас точности", "Минимум успешных проб разброса в процентах")
+            .range(0, 100).setValue(60).visible(autoShoot::isValue);
+    private final SliderSettings horizon = new SliderSettings("Горизонт (тики)", "Предел длительности полёта")
+            .range(5, ArrowBallistics.MAX_TICKS).setValue(60);
+    private final BooleanSetting glidingPhysics = new BooleanSetting("Физика элитр", "Модель полёта Minecraft с поправкой на ускорение").setValue(true);
+    private final BooleanSetting autoTrident = new BooleanSetting("Автобросок", "Отпускать заряженный трезубец").setValue(false).visible(autoShoot::isValue);
+    private final BooleanSetting avoidObstruction = new BooleanSetting("Проверять путь", "Учитывать других существ перед целью").setValue(true);
+    private final BooleanSetting adaptive = new BooleanSetting("Адаптивное упреждение",
+            "Снижать упреждение при остановках и поворотах (39–72%)").setValue(true);
     private LivingEntity currentTarget;
-    private Angle lastSolution;
+    private ItemStack preparedBow = ItemStack.EMPTY;
+    private PlayerEntity preparedPlayer;
+    private Hand preparedHand;
+    private int preparedSlot;
+
+    private record Aim(LivingEntity target, Angle angle, double ticks) {}
 
     public ProjectileHelper() {
         super("ProjectileHelper", "Projectile Helper", ModuleCategory.COMBAT);
-        settings(searchDistance, fov, autoShoot, targetType);
+        settings(searchDistance, fov, autoShoot, targetType, priority, extraTicks, terrain, precision, horizon, glidingPhysics, autoTrident, avoidObstruction, pingLead, adaptive);
+    }
+
+    public static ProjectileHelper getInstance() {
+        return Instance.get(ProjectileHelper.class);
     }
 
     public LivingEntity getCurrentTarget() {
         return currentTarget;
     }
 
-    @Native(type = Native.Type.VMProtectBeginMutation)
-    public LivingEntity getTarget(World world, Iterable<Entity> entities) {
-        List<Entity> entityList = StreamSupport.stream(entities.spliterator(), false).collect(Collectors.toList());
-
-        List<LivingEntity> validTargets = entityList.stream()
-                .filter(e -> e instanceof LivingEntity)
-                .map(e -> (LivingEntity) e)
-                .filter(this::isValidTarget)
-                .filter(this::hasLineOfSight)
-                .filter(this::isWithinFov)
-                .collect(Collectors.toList());
-
-        LivingEntity nearestTarget = null;
-        double nearestAngle = Double.MAX_VALUE;
-
-        for (LivingEntity target : validTargets) {
-            double angleDistance = getCrosshairAngleDistance(target);
-            if (angleDistance < nearestAngle) {
-                nearestAngle = angleDistance;
-                nearestTarget = target;
-            }
-        }
-
-        currentTarget = nearestTarget;
-        return currentTarget;
-    }
-
-    private double getCrosshairAngleDistance(LivingEntity target) {
-        Vec3d from = getShooterPos();
-        Vec3d to = getAimPoint(target);
-        double dx = to.x - from.x;
-        double dy = to.y - from.y;
-        double dz = to.z - from.z;
-
-        float desiredYaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90f;
-        float desiredPitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
-
-        float yawDelta = Math.abs(MathHelper.wrapDegrees(desiredYaw - mc.player.getYaw()));
-        float pitchDelta = Math.abs(desiredPitch - mc.player.getPitch());
-
-        return Math.hypot(yawDelta, pitchDelta);
-    }
-
-    @Native(type = Native.Type.VMProtectBeginMutation)
-    private boolean isValidTarget(LivingEntity entity) {
-        if (entity == null) return false;
-        if (entity == mc.player) return false;
-        if (!entity.isAlive()) return false;
-
-        if (!targetType.isSelected("Players") && entity instanceof PlayerEntity) return false;
-        if (!targetType.isSelected("Mobs") && entity instanceof MobEntity) return false;
-        if (!targetType.isSelected("Animals") && entity instanceof AnimalEntity) return false;
-        if (!targetType.isSelected("Armor Stand") && entity instanceof ArmorStandEntity) return false;
-        return true;
-    }
-
-    @Native(type = Native.Type.VMProtectBeginUltra)
-    public Vec3d getPredictedPosition(LivingEntity target, Vec3d shooterPos, float projectileSpeed, float gravity) {
-        Vec3d targetPos = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
-        Vec3d targetVelocity = target.getVelocity();
-        Vec3d delta = targetPos.subtract(shooterPos);
-
-        double a = projectileSpeed * projectileSpeed - targetVelocity.lengthSquared();
-        double b = -2 * delta.dotProduct(targetVelocity);
-        double c = -delta.lengthSquared();
-
-        double t;
-        double discriminant = b * b - 4 * a * c;
-        if (discriminant > 0) {
-            double t1 = (-b + Math.sqrt(discriminant)) / (2 * a);
-            double t2 = (-b - Math.sqrt(discriminant)) / (2 * a);
-            t = Math.max(t1, t2);
-        } else {
-            t = delta.length() / projectileSpeed;
-        }
-
-        Vec3d predicted = targetPos.add(targetVelocity.multiply(t));
-        predicted = predicted.add(0, 0.5 * gravity * t * t, 0);
-
-        return predicted;
-    }
-
-    private float getBowSpeed(ItemStack stack) {
-        if (!(stack.getItem() instanceof BowItem)) {
-            return 3.0f;
-        }
-
-        return Math.max(0.1f, BowItem.getPullProgress(mc.player.getItemUseTime()) * 3.0f);
-    }
-
-    private boolean isHoldingProjectile() {
-        ItemStack main = mc.player.getMainHandStack();
-        return main.getItem() instanceof BowItem || main.getItem() instanceof CrossbowItem || main.getItem() instanceof TridentItem;
-    }
-
-    private Vec3d getShooterPos() {
-        return mc.player.getCameraPosVec(1.0f);
-    }
-
-    private Vec3d getAimPoint(LivingEntity entity) {
-        return entity.getEntityPos().add(0, entity.getHeight() * 0.5, 0);
-    }
-
-    private double getYawDeltaTo(LivingEntity entity) {
-        Vec3d from = getShooterPos();
-        Vec3d to = getAimPoint(entity);
-        double dx = to.x - from.x;
-        double dz = to.z - from.z;
-        float desiredYaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90f;
-        return Math.abs(MathHelper.wrapDegrees(desiredYaw - mc.player.getYaw()));
-    }
-
-    private boolean isWithinFov(LivingEntity entity) {
-        return getYawDeltaTo(entity) <= fov.getValue();
-    }
-
-    private boolean hasLineOfSight(LivingEntity entity) {
-        Vec3d from = getShooterPos();
-        Vec3d to = getAimPoint(entity);
-        HitResult hit = mc.world.raycast(new RaycastContext(from, to, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player));
-        return hit.getType() == HitResult.Type.MISS || (hit instanceof BlockHitResult bhr && bhr.getPos().squaredDistanceTo(to) < 0.25);
-    }
-
-    private boolean isAimedAtTarget(LivingEntity entity) {
-        if (lastSolution == null) return false;
-        double yawDelta = Math.abs(MathHelper.wrapDegrees(lastSolution.getYaw() - mc.player.getYaw()));
-        double pitchDelta = Math.abs(MathHelper.wrapDegrees(lastSolution.getPitch() - mc.player.getPitch()));
-        return yawDelta <= 1.2 && pitchDelta <= 1.2;
-    }
-
-    private boolean isBowFullyDrawn(ItemStack stack) {
-        return mc.player.getActiveItem() == stack && mc.player.getItemUseTime() >= 20;
-    }
-
-    private void tryAutoShoot(ItemStack stack) {
-        if (!autoShoot.isValue()) return;
-        if (!(stack.getItem() instanceof BowItem) || !isBowFullyDrawn(stack)) return;
-        if (currentTarget == null || !currentTarget.isAlive()) return;
-        if (!hasLineOfSight(currentTarget) || !isWithinFov(currentTarget) || !isAimedAtTarget(currentTarget)) return;
-        if (mc.crosshairTarget == null || mc.crosshairTarget.getType() == HitResult.Type.MISS) return;
-        if (mc.player.getItemUseTime() <= 0) return;
-        mc.player.stopUsingItem();
+    @Override
+    public void deactivate() {
+        histories.clear();
+        currentTarget = null;
+        clearPreparation();
     }
 
     @EventHandler
-    @Native(type = Native.Type.VMProtectBeginUltra)
-    public void onRotationUpdate(RotationUpdateEvent e) {
-        if (e.getType() != EventType.PRE) return;
-
-        ItemStack stack = mc.player.getMainHandStack();
-
-        if (!isValidWeaponState(stack)) {
+    public void onRotationUpdate(RotationUpdateEvent event) {
+        if (mc.player == null || mc.world == null) {
             currentTarget = null;
-            lastSolution = null;
+            histories.clear();
+            clearPreparation();
             return;
         }
-
-        updateTarget();
-
-        if (currentTarget != null) {
-            performAim();
-            tryAutoShoot(stack);
-        }
-    }
-
-    @Native(type = Native.Type.VMProtectBeginMutation)
-    private boolean isValidWeaponState(ItemStack stack) {
-        boolean holdingBow = stack.getItem() instanceof BowItem;
-        boolean holdingCrossbow = stack.getItem() instanceof CrossbowItem && ((CrossbowItem) stack.getItem()).isCharged(stack);
-        boolean holdingTrident = stack.getItem() instanceof TridentItem;
-
-        if (!holdingBow && !holdingCrossbow && !holdingTrident) {
-            return false;
+        if (event.getType() == EventType.PRE) {
+            checkPreparation();
+            double radius = searchDistance.getValue() + 8;
+            for (PlayerEntity player : mc.world.getPlayers()) {
+                if (player != mc.player && mc.player.squaredDistanceTo(player) <= radius * radius) observe(player);
+            }
         }
 
-        if (holdingBow && mc.player.getActiveItem() != stack) {
-            return false;
-        }
-
-        return true;
-    }
-
-    @Native(type = Native.Type.VMProtectBeginMutation)
-    private void updateTarget() {
-        if (currentTarget != null && !currentTarget.isAlive()) {
+        ItemStack stack = mc.player.isUsingItem() ? mc.player.getActiveItem() : mc.player.getMainHandStack();
+        double speed = projectileSpeed(stack);
+        if (speed <= 0) {
             currentTarget = null;
-        }
-
-        if (currentTarget == null) {
-            currentTarget = getTarget(mc.world, mc.world.getEntities());
-            if (currentTarget == mc.player) currentTarget = null;
-        }
-
-        if (FriendUtils.isFriend(currentTarget)) currentTarget = null;
-        if (currentTarget == null) {
-            lastSolution = null;
-        }
-    }
-
-    @Native(type = Native.Type.VMProtectBeginUltra)
-    private void performAim() {
-        ItemStack stack = mc.player.getMainHandStack();
-        Vec3d shooterPos = getShooterPos().add(mc.player.getVelocity().multiply(0.35));
-        Angle solution = solveBallisticAngle(currentTarget, shooterPos, getBowSpeed(stack));
-
-        if (solution == null) {
-            lastSolution = null;
             return;
         }
+        Vec3d origin = new Vec3d(mc.player.getX(), mc.player.getEyeY() - (double) 0.1f, mc.player.getZ());
+        Vec3d movement = mc.player.getMovement();
+        Vec3d inherited = ArrowBallistics.inheritance(movement, mc.player.isOnGround(),
+                stack.getItem() instanceof CrossbowItem);
+        if (event.getType() == EventType.POST) {
+            tryAutoShoot(stack, origin, inherited, speed);
+            return;
+        }
+        if (event.getType() != EventType.PRE) return;
 
-        float yaw = solution.getYaw() + (float) MathUtils.getRandom(-0.099, 0.099);
-        float pitch = solution.getPitch() + (float) MathUtils.getRandom(-0.066, 0.066);
-
-        float yawDiff = MathHelper.wrapDegrees(yaw - mc.player.getYaw());
-        float pitchDiff = MathHelper.clamp(pitch - mc.player.getPitch(), -55f, 55f);
-        yaw = mc.player.getYaw() + yawDiff * 0.81f;
-        pitch = mc.player.getPitch() + pitchDiff * 0.81f;
-        lastSolution = new Angle(solution.getYaw(), solution.getPitch());
-
-        AngleConnection.INSTANCE.rotateTo(
-                new Angle(yaw, pitch),
-                AngleConfig.DEFAULT,
-                TaskPriority.HIGH_IMPORTANCE_1,
-                this
-        );
+        Aim aim = findAim(origin, inherited, speed, stack.getItem() instanceof TridentItem);
+        currentTarget = aim == null ? null : aim.target();
+        if (aim != null) {
+            AngleConnection.INSTANCE.rotateTo(aim.angle(), AngleConfig.DEFAULT, TaskPriority.HIGH_IMPORTANCE_1, this);
+        }
     }
 
-    private Angle solveBallisticAngle(LivingEntity target, Vec3d shooterPos, double speed) {
-        if (speed <= 0.1) return null;
-
-        Vec3d targetVelocity = target.getVelocity();
-        Angle bestAngle = null;
-        double bestMiss = Double.MAX_VALUE;
-
-        float baseYaw = (float) Math.toDegrees(Math.atan2(
-                (getAimPoint(target).z - shooterPos.z),
-                (getAimPoint(target).x - shooterPos.x))) - 90f;
-
-        for (int ticks = 2; ticks <= MAX_SIMULATION_TICKS; ticks++) {
-            Vec3d predicted = getAimPoint(target).add(targetVelocity.multiply(ticks));
-            Vec3d delta = predicted.subtract(shooterPos);
-            double horizontal = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
-            if (horizontal < 0.001) continue;
-
-            float yaw = (float) Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90f;
-            float pitch = solvePitchBySimulation(shooterPos, predicted, speed, ticks);
-            if (Float.isNaN(pitch)) continue;
-
-            double miss = simulateArrowMiss(shooterPos, yaw, pitch, speed, target, ticks);
-            if (miss < bestMiss) {
-                bestMiss = miss;
-                bestAngle = new Angle(yaw, pitch);
-                if (miss <= 0.01) break;
+    private Aim findAim(Vec3d origin, Vec3d inherited, double speed, boolean trident) {
+        List<LivingEntity> candidates = new ArrayList<>();
+        double range = searchDistance.getValue();
+        for (Entity entity : mc.world.getOtherEntities(mc.player, mc.player.getBoundingBox().expand(range))) {
+            if (entity instanceof LivingEntity living && isValidTarget(living)
+                    && mc.player.squaredDistanceTo(entity) <= range * range
+                    && crosshairDistance(origin, living) <= fov.getValue()) {
+                candidates.add(living);
             }
         }
-
-        return bestMiss <= 0.75 ? bestAngle : null;
-    }
-
-    private float solvePitchBySimulation(Vec3d shooterPos, Vec3d targetPos, double speed, int maxTicks) {
-        float low = -89f;
-        float high = 89f;
-        float bestPitch = Float.NaN;
-        double bestMiss = Double.MAX_VALUE;
-
-        for (int i = 0; i < 14; i++) {
-            float mid = (low + high) * 0.5f;
-            double miss = simulateArrowMiss(shooterPos, targetPos, speed, mid, maxTicks);
-            if (miss < bestMiss) {
-                bestMiss = miss;
-                bestPitch = mid;
-            }
-
-            float upPitch = mid + 1.5f;
-            double upMiss = simulateArrowMiss(shooterPos, targetPos, speed, upPitch, maxTicks);
-
-            if (upMiss < miss) {
-                low = mid;
-            } else {
-                high = mid;
-            }
+        Comparator<LivingEntity> distance = Comparator.comparingDouble(target -> mc.player.squaredDistanceTo(target));
+        if (priority.isSelected("Crosshair")) {
+            candidates.sort(Comparator.comparingDouble((LivingEntity target) -> crosshairDistance(origin, target))
+                    .thenComparing(distance));
+        } else {
+            candidates.sort(distance);
         }
 
-        return bestMiss <= 0.4 ? bestPitch : Float.NaN;
-    }
-
-    private double simulateArrowMiss(Vec3d shooterPos, Vec3d targetPos, double speed, float pitch, int maxTicks) {
-        float yaw = (float) Math.toDegrees(Math.atan2(targetPos.z - shooterPos.z, targetPos.x - shooterPos.x)) - 90f;
-        return simulateArrowMiss(shooterPos, yaw, pitch, speed, new Box(targetPos.x, targetPos.y, targetPos.z, targetPos.x, targetPos.y, targetPos.z), maxTicks);
-    }
-
-    private double simulateArrowMiss(Vec3d shooterPos, float yaw, float pitch, double speed, LivingEntity target, int maxTicks) {
-        return simulateArrowMiss(shooterPos, yaw, pitch, speed, predictedBox(target, maxTicks), maxTicks);
-    }
-
-    private double simulateArrowMiss(Vec3d shooterPos, float yaw, float pitch, double speed, Box targetBox, int maxTicks) {
-        Vec3d position = shooterPos;
-        Vec3d velocity = angleToVelocity(yaw, pitch).multiply(speed).add(mc.player.getVelocity());
-        double closest = Double.MAX_VALUE;
-
-        for (int tick = 0; tick <= maxTicks; tick++) {
-            Box box = targetBox.expand(HITBOX_EXPAND);
-            if (box.contains(position)) return 0;
-
-            Vec3d nextPosition = position.add(velocity);
-            if (box.raycast(position, nextPosition).isPresent()) return 0;
-
-            closest = Math.min(closest, distanceToBox(nextPosition, box));
-            position = nextPosition;
-            velocity = velocity.multiply(ARROW_DRAG).add(0, -ARROW_GRAVITY, 0);
+        Aim fastest = null;
+        for (LivingEntity target : candidates) {
+            Vec3d center = target.getBoundingBox().getCenter();
+            Vec3d[] path = targetMotion(target);
+            for (double heightOffset : AIM_HEIGHT_OFFSETS) {
+                Vec3d delta = center.add(0, target.getHeight() * heightOffset, 0).subtract(origin);
+                for (ArrowBallistics.Shot solution : ArrowBallistics.solve(delta, inherited, path, speed)) {
+                    if (solution.flightTicks() > horizon.getInt()) break;
+                    double impact = trace(origin, solution.direction().multiply(speed).add(inherited),
+                            target, path, (int) Math.ceil(solution.flightTicks()), trident);
+                    if (impact < 0) continue;
+                    Aim aim = new Aim(target, angle(solution.direction()), impact);
+                    if (!priority.isSelected("Flight Time")) return aim;
+                    if (fastest == null || aim.ticks() < fastest.ticks()) fastest = aim;
+                }
+            }
         }
-
-        return closest;
+        return fastest;
     }
 
-    private Vec3d angleToVelocity(float yaw, float pitch) {
-        double yawRad = Math.toRadians(yaw);
-        double pitchRad = Math.toRadians(pitch);
-        double x = -Math.sin(yawRad) * Math.cos(pitchRad);
-        double y = -Math.sin(pitchRad);
-        double z = Math.cos(yawRad) * Math.cos(pitchRad);
-        return new Vec3d(x, y, z).normalize();
+    private void tryAutoShoot(ItemStack stack, Vec3d origin, Vec3d inherited, double speed) {
+        boolean trident = stack.getItem() instanceof TridentItem;
+        if (!autoShoot.isValue() || mc.currentScreen != null || !mc.player.isUsingItem()
+                || !(trident ? autoTrident.isValue() : stack.getItem() instanceof BowItem)
+                || mc.player.getItemUseTime() < (trident ? 10 : 20) || mc.interactionManager == null
+                || currentTarget == null || !isValidTarget(currentTarget)
+                || mc.player.squaredDistanceTo(currentTarget) > Math.pow(searchDistance.getValue(), 2)) return;
+
+        // A release packet uses the rotation already sent to the server.
+        Angle serverAngle = AngleConnection.INSTANCE.getServerAngle();
+        Vec3d direction = Vec3d.fromPolar(serverAngle.getPitch(), serverAngle.getYaw());
+        Vec3d[] targetPath = targetMotion(currentTarget);
+        double impact = trace(origin, direction.multiply(speed).add(inherited),
+                currentTarget, targetPath, horizon.getInt(), trident);
+        if (impact < 0 || !hasSpreadMargin(origin, direction, inherited, speed, targetPath, impact, trident)) return;
+
+        int powderSlot = trident ? -1 : findPowder();
+        if (powderSlot >= 0 && preparedBow != stack) {
+            prepareWithPowder(stack, powderSlot);
+            return;
+        }
+        mc.interactionManager.stopUsingItem(mc.player);
+        clearPreparation();
+        currentTarget = null;
     }
 
-    private Box predictedBox(LivingEntity target, int ticks) {
-        return target.getBoundingBox().offset(target.getVelocity().multiply(ticks));
+    private boolean hasSpreadMargin(Vec3d origin, Vec3d direction, Vec3d inherited,
+                                    double speed, Vec3d[] targetPath, double impact, boolean trident) {
+        // Vanilla adds triangular noise per axis; probe around the mean, without claiming to predict its RNG.
+        double probeRadius = 0.0172275 * 0.35;
+        Vec3d horizontal = new Vec3d(direction.z, 0, -direction.x);
+        if (horizontal.lengthSquared() < 1e-8) horizontal = new Vec3d(1, 0, 0);
+        horizontal = horizontal.normalize().multiply(probeRadius);
+        Vec3d vertical = direction.crossProduct(horizontal);
+        int limit = Math.min(ArrowBallistics.MAX_TICKS, (int) Math.ceil(impact) + 3);
+        final int samples = 32;
+        int required = (int) Math.ceil(samples * precision.getValue() / 100.0);
+        if (required == 0) return true;
+        for (int i = 0; i < samples; i++) {
+            double phase = i * 2.399963229728653;
+            double radius = Math.sqrt(-2 * Math.log(1 - (i + 0.5) / samples)) / (0.35 * Math.sqrt(6));
+            Vec3d offset = horizontal.multiply(Math.cos(phase) * radius).add(vertical.multiply(Math.sin(phase) * radius));
+            Vec3d launch = direction.add(offset).multiply(speed).add(inherited);
+            if (trace(origin, launch, currentTarget, targetPath, limit, trident) >= 0 && --required == 0) return true;
+            if (samples - i - 1 < required) return false;
+        }
+        return false;
     }
 
-    private double distanceToBox(Vec3d point, Box box) {
-        double dx = Math.max(Math.max(box.minX - point.x, 0), point.x - box.maxX);
-        double dy = Math.max(Math.max(box.minY - point.y, 0), point.y - box.maxY);
-        double dz = Math.max(Math.max(box.minZ - point.z, 0), point.z - box.maxZ);
-        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    private int findPowder() {
+        PlayerInventory inventory = mc.player.getInventory();
+        for (int slot = 0; slot < PlayerInventory.getHotbarSize(); slot++) {
+            if (inventory.getStack(slot).isOf(Items.BLAZE_POWDER)) return slot;
+        }
+        return -1;
+    }
+
+    private void prepareWithPowder(ItemStack bow, int powderSlot) {
+        var player = mc.player;
+        var interaction = mc.interactionManager;
+        PlayerInventory inventory = player.getInventory();
+        int originalSlot = inventory.getSelectedSlot();
+        Hand bowHand = player.getActiveHand();
+        boolean switchesSlot = originalSlot != powderSlot;
+        if (bowHand == Hand.MAIN_HAND && switchesSlot) player.clearActiveItem();
+
+        // interactItem synchronizes the selected slot before sending the use.
+        inventory.setSelectedSlot(powderSlot);
+        try {
+            interaction.interactItem(player, Hand.MAIN_HAND);
+        } finally {
+            inventory.setSelectedSlot(originalSlot);
+        }
+        preparedBow = bow;
+        preparedPlayer = player;
+        preparedHand = bowHand;
+        preparedSlot = originalSlot;
+        // Restart on the next normal use tick if the player is still holding the button.
+    }
+
+    private void checkPreparation() {
+        if (preparedBow.isEmpty()) return;
+        var player = mc.player;
+        if (preparedPlayer != player || !autoShoot.isValue() || mc.currentScreen != null
+                || player.getInventory().getSelectedSlot() != preparedSlot
+                || player.getStackInHand(preparedHand) != preparedBow
+                || player.isUsingItem() && player.getActiveItem() != preparedBow
+                || !player.isUsingItem() && !mc.options.useKey.isPressed()) {
+            clearPreparation();
+        }
+    }
+
+    private void clearPreparation() {
+        preparedBow = ItemStack.EMPTY;
+        preparedPlayer = null;
+        preparedHand = null;
+    }
+
+    private double trace(Vec3d position, Vec3d velocity, LivingEntity target, Vec3d[] motion, int ticks, boolean trident) {
+        Box targetBounds = target.getBoundingBox();
+        for (int tick = 0; tick < Math.min(ticks, motion.length - 1); tick++) {
+            // ProjectileUtil#getToleranceMargin, based on the projectile age.
+            Box hitbox = targetBounds.expand(Math.clamp((tick - 2) / 20f, 0f, 0.3f));
+            Vec3d next = position.add(velocity);
+            // Raycast in the frame of the moving target, so each segment uses its own tick.
+            Vec3d relativeStart = position.subtract(motion[tick]);
+            Vec3d relativeEnd = next.subtract(motion[tick + 1]);
+            var hit = hitbox.contains(relativeStart) ? java.util.Optional.of(relativeStart) : hitbox.raycast(relativeStart, relativeEnd);
+            var block = mc.world.raycast(new RaycastContext(position, next,
+                    RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player));
+            if (avoidObstruction.isValue()) {
+                Vec3d end = next;
+                if (hit.isPresent()) {
+                    double length = relativeStart.distanceTo(relativeEnd);
+                    if (length > 1e-8) end = position.lerp(next, relativeStart.distanceTo(hit.get()) / length);
+                }
+                for (Entity other : mc.world.getOtherEntities(mc.player, new Box(position, end).expand(0.3))) {
+                    if (other == target || !(other instanceof LivingEntity) || !other.isAlive() || other.isSpectator()) continue;
+                    Box body = other.getBoundingBox().expand(0.1);
+                    if (body.contains(position) || body.raycast(position, end).isPresent()) return -1;
+                }
+            }
+            if (hit.isPresent()) {
+                double segment = relativeStart.distanceTo(relativeEnd);
+                double portion = segment < 1e-8 ? 0 : relativeStart.distanceTo(hit.get()) / segment;
+                if (block.getType() == HitResult.Type.MISS
+                        || position.squaredDistanceTo(block.getPos()) > position.squaredDistanceTo(position.lerp(next, portion))) {
+                    return tick + portion;
+                }
+            }
+            if (block.getType() != HitResult.Type.MISS) return -1;
+
+            boolean water = mc.world.getFluidState(BlockPos.ofFloored(position)).isIn(FluidTags.WATER);
+            double drag = water && !trident ? (double) 0.6f : ArrowBallistics.DRAG;
+            position = next;
+            velocity = velocity.multiply(drag).add(0, -ArrowBallistics.GRAVITY, 0);
+        }
+        return -1;
+    }
+
+    private TargetHistory observe(LivingEntity target) {
+        Vec3d pos = target.getEntityPos();
+        boolean flying = target.isGliding();
+        TargetHistory history = histories.computeIfAbsent(target, ignored -> new TargetHistory());
+        history.sample(target.age, pos, pos.subtract(target.lastX, target.lastY, target.lastZ), flying);
+        return history;
+    }
+
+    private Vec3d[] targetMotion(LivingEntity target) {
+        TargetHistory history = observe(target);
+        Vec3d pos = target.getEntityPos();
+        boolean flying = target.isGliding();
+        Vec3d v = history.velocity();
+        Vec3d a = flying ? history.acceleration() : Vec3d.ZERO;
+        Vec3d offset = Vec3d.ZERO;
+        if (target.isInterpolating()) {
+            Vec3d pending = target.getInterpolator().getLerpedPos().subtract(pos);
+            if (pending.lengthSquared() <= 36) offset = pending;
+            else v = a = Vec3d.ZERO;
+        }
+        double lead = extraTicks.getValue();
+        if (pingLead.isValue() && mc.getNetworkHandler() != null) {
+            var entry = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
+            if (entry != null) lead += Math.clamp(entry.getLatency() / 50.0, 0, 4);
+        }
+        // The destination of network interpolation is already observed, not future motion.
+        // Never damp this offset, the shooter's inherited velocity or arrow gravity.
+        boolean crouching = target.isSneaking();
+        double reference = flying ? 1.5 : 0.216;
+        if (!flying && target instanceof PlayerEntity player) {
+            // MOVEMENT_SPEED includes replicated potion and sprint modifiers. Use the
+            // steady-state speed on ordinary blocks only as a scale for the filter.
+            double attribute = player.getAttributeValue(net.minecraft.entity.attribute.EntityAttributes.MOVEMENT_SPEED);
+            reference = Math.max(0.05, attribute * 0.98 / (1 - 0.546));
+            if (crouching) {
+                reference *= player.getAttributeValue(net.minecraft.entity.attribute.EntityAttributes.SNEAKING_SPEED);
+                if (target.isOnGround() && v.horizontalLength() > reference) {
+                    double ratio = reference / v.horizontalLength();
+                    v = v.multiply(ratio, 1, ratio);
+                }
+            }
+        }
+        double initial = adaptive.isValue() ? history.lead(1, reference, crouching, target.isSprinting()) : 1;
+        offset = offset.add(v.multiply(lead * initial));
+        Vec3d[] path = new Vec3d[ArrowBallistics.MAX_TICKS + 1];
+        path[0] = offset;
+        boolean gravity = !flying && !target.hasNoGravity() && !target.isTouchingWater()
+                && !(target instanceof PlayerEntity player && player.getAbilities().flying);
+        double fall = target.getAttributeValue(net.minecraft.entity.attribute.EntityAttributes.GRAVITY);
+        if (target.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.SLOW_FALLING) && v.y < 0)
+            fall = Math.min(0.01, fall);
+        if (target.isOnGround() && v.y < 0) v = v.multiply(1, 0, 1);
+        // Infer external acceleration (e.g. fireworks) from measured motion minus
+        // vanilla lift/turn/drag. Fade the residual rather than assuming permanent boost.
+        var glide = flying && glidingPhysics.isValue() ? (rich.mixin.GlidingVelocityInvoker) target : null;
+        if (glide != null) {
+            Vec3d previous = v.subtract(a);
+            a = v.subtract(glide.aegis$glide(previous));
+            if (a.lengthSquared() > 0.12) a = a.normalize().multiply(0.34);
+        }
+        for (int i = 1; i < path.length; i++) {
+            if (glide != null) v = glide.aegis$glide(v);
+            v = v.add(a);
+            a = a.multiply(0.68);
+            if (terrain.isValue()) {
+                if (gravity) v = v.add(0, -fall, 0).multiply(1, 0.98f, 1);
+            }
+            double factor = adaptive.isValue() ? history.lead(i, reference, crouching, target.isSprinting()) : 1;
+            // Keep simulation velocity intact. Multiplying it recursively would make
+            // every moving player stop exponentially, including a steady glider.
+            Vec3d step = v.multiply(factor, flying ? factor : 1, factor);
+            if (terrain.isValue()) {
+                Vec3d actual = Entity.adjustMovementForCollisions(target, step, target.getBoundingBox().offset(offset),
+                        mc.world, List.of());
+                v = v.multiply(actual.x == step.x ? 1 : 0, actual.y == step.y ? 1 : 0, actual.z == step.z ? 1 : 0);
+                step = actual;
+            }
+            offset = offset.add(step);
+            path[i] = offset;
+            if (!flying && v.lengthSquared() < 1e-12 && a.lengthSquared() < 1e-12) {
+                java.util.Arrays.fill(path, i + 1, path.length, offset);
+                break;
+            }
+        }
+        return path;
+    }
+
+    private double projectileSpeed(ItemStack stack) {
+        if (stack.getItem() instanceof BowItem && mc.player.isUsingItem()) {
+            float pull = BowItem.getPullProgress(mc.player.getItemUseTime());
+            return pull < 0.1f ? 0 : 3.0f * pull;
+        }
+        if (stack.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(stack)) {
+            var charged = stack.get(DataComponentTypes.CHARGED_PROJECTILES);
+            return charged != null && !charged.contains(Items.FIREWORK_ROCKET) ? 3.15f : 0;
+        }
+        if (stack.getItem() instanceof TridentItem && mc.player.isUsingItem()
+                && net.minecraft.enchantment.EnchantmentHelper.getTridentSpinAttackStrength(stack, mc.player) == 0)
+            return 2.5f;
+        return 0;
+    }
+
+    private boolean isValidTarget(LivingEntity entity) {
+        if (entity == mc.player || !entity.isAlive() || entity.isSpectator() || FriendUtils.isFriend(entity)) return false;
+        return switch (entity) {
+            case PlayerEntity ignored -> targetType.isSelected("Players");
+            case AnimalEntity ignored -> targetType.isSelected("Animals");
+            case MobEntity ignored -> targetType.isSelected("Mobs");
+            case ArmorStandEntity ignored -> targetType.isSelected("Armor Stand");
+            default -> false;
+        };
+    }
+
+    private double crosshairDistance(Vec3d origin, LivingEntity target) {
+        Angle aim = angle(target.getBoundingBox().getCenter().subtract(origin));
+        return Math.hypot(MathHelper.wrapDegrees(aim.getYaw() - mc.player.getYaw()),
+                aim.getPitch() - mc.player.getPitch());
+    }
+
+    private static Angle angle(Vec3d direction) {
+        return new Angle((float) Math.toDegrees(Math.atan2(-direction.x, direction.z)),
+                (float) -Math.toDegrees(Math.atan2(direction.y, Math.hypot(direction.x, direction.z))));
     }
 }

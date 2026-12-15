@@ -22,7 +22,7 @@ public class SettingsPanelRenderer {
     private static final float SETTINGS_PANEL_CORNER_RADIUS = 8f;
     private static final float CORNER_INSET = 3f;
     private static final int SETTING_HEIGHT = 18;
-    private static final int SETTING_SPACING = 3;
+    private static final int SETTING_SPACING = 4;
     private static final float SEPARATOR_THICKNESS = 1.5f;
     private static final float SCROLL_FADE_SIZE = 10f; // так плавнее будет
 
@@ -83,7 +83,7 @@ public class SettingsPanelRenderer {
         float bottomInset = CORNER_INSET + 3;
 
         float clipY = y + 31;
-        float clipH = height - 26 - bottomInset;
+        float clipH = Math.max(0, height - 31 - bottomInset);
 
         float clipX = x + sideInset;
         float clipW = width - sideInset * 2;

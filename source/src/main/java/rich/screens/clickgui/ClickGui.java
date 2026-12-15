@@ -49,7 +49,6 @@ public class ClickGui extends Screen implements IMinecraft {
     private final GuiTooltip tooltip = new GuiTooltip();
     private final ModuleBindHandler bindNames = new ModuleBindHandler();
     private ModuleCategory selectedCategory = ModuleCategory.COMBAT;
-
     private final GuiAnimation openAnimation = new GuiAnimation();
     private boolean closing = false;
     private boolean waitingForSlide = false;

@@ -20,15 +20,41 @@ public abstract class ChatScreenMixin extends Screen {
         super(title);
     }
 
-    @Inject(method = "render", at = @At("TAIL"))
-    private void onRender(DrawContext context, int mouseX, int mouseY, float deltaTicks, CallbackInfo ci) {
-        Drag.onDraw(context, mouseX, mouseY, deltaTicks, true);
+    // Vanilla normalizes whitespace before sendChatMessage. Capture the literal
+    // arguments from the edit field first, including leading and trailing spaces.
+    @Inject(method = "sendMessage", at = @At("HEAD"), cancellable = true)
+    private void aegisSet(String input, boolean history, CallbackInfo ci) {
+        var manager = rich.command.CommandManager.getInstance();
+        if (manager == null) return;
+        String line = input.stripLeading();
+        if (!line.startsWith(manager.getPrefix())) return;
+        String raw = line.substring(manager.getPrefix().length()).stripLeading();
+        if (!raw.split("\\s+", 2)[0].equalsIgnoreCase("set")) return;
+        ci.cancel();
+        if (history) client.inGameHud.getChatHud().addToMessageHistory(input);
+        manager.execute(raw);
+    }
+
+    @org.spongepowered.asm.mixin.injection.Redirect(method = "sendMessage", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/network/ClientPlayNetworkHandler;sendChatMessage(Ljava/lang/String;)V"))
+    private void aegisDecorate(net.minecraft.client.network.ClientPlayNetworkHandler handler, String message) {
+        var manager = rich.command.CommandManager.getInstance();
+        if (manager == null || message.startsWith(manager.getPrefix())) {
+            handler.sendChatMessage(message);
+            return;
+        }
+        String decorated = rich.command.SetOptions.start + message + rich.command.SetOptions.end;
+        if (decorated.length() > 256 || decorated.startsWith(manager.getPrefix())) {
+            rich.util.string.chat.ChatMessage.brandmessage("Сообщение не отправлено. Проверь длину и префикс чата.");
+            return;
+        }
+        handler.sendChatMessage(decorated);
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void onMouseClicked(Click click, boolean doubled, CallbackInfoReturnable<Boolean> cir) {
-        int mouseX = (int) click.x();
-        int mouseY = (int) click.y();
+        double mouseX = Drag.coordinate(click.x());
+        double mouseY = Drag.coordinate(click.y());
         int button = click.button();
 
         if (Initialization.getInstance() != null && Initialization.getInstance().getManager() != null

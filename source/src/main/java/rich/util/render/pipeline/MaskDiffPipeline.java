@@ -128,7 +128,8 @@ public class MaskDiffPipeline {
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
             renderPass.setUniform("MaskData", uniformBuffer);
 
-            renderPass.draw(0, 6);
+            boolean timed = rich.util.render.FrameProfiler.startDraw("MaskDiff");
+            try { renderPass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
     }
 

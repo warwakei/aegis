@@ -31,38 +31,27 @@ vec3 adjustSaturation(vec3 color, float saturation) {
 }
 
 // combined sobel over the mask, gives a stable rim and a normal-ish gradient
-float getEdge(vec2 uv) {
-    float center = texture(MaskSampler, uv).r;
-    float edge = 0.0;
-
-    edge += abs(center - texture(MaskSampler, uv + vec2(texelSize.x, 0.0)).r);
-    edge += abs(center - texture(MaskSampler, uv - vec2(texelSize.x, 0.0)).r);
-    edge += abs(center - texture(MaskSampler, uv + vec2(0.0, texelSize.y)).r);
-    edge += abs(center - texture(MaskSampler, uv - vec2(0.0, texelSize.y)).r);
-
-    edge += 0.5 * abs(center - texture(MaskSampler, uv + texelSize).r);
-    edge += 0.5 * abs(center - texture(MaskSampler, uv - texelSize).r);
-    edge += 0.5 * abs(center - texture(MaskSampler, uv + vec2(texelSize.x, -texelSize.y)).r);
-    edge += 0.5 * abs(center - texture(MaskSampler, uv + vec2(-texelSize.x, texelSize.y)).r);
-
-    return clamp(edge * 1.6, 0.0, 1.0);
+vec3 boundary(vec2 uv) {
+    vec2 bounds = texelSize * 0.5;
+    vec2 gradient = vec2(0.0);
+    float mean = 0.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            vec2 pos = vec2(x, y);
+            float mask = texture(MaskSampler, clamp(uv + pos * texelSize, bounds, 1.0 - bounds)).r;
+            vec2 weight = 2.0 - abs(pos);
+            gradient += pos * weight.yx * mask;
+            mean += mask * weight.x * weight.y;
+        }
+    }
+    return vec3(gradient * 0.25, mean / 16.0);
 }
-
-vec2 getRefraction(vec2 uv) {
-    vec2 grad = vec2(
-    texture(MaskSampler, uv + vec2(texelSize.x, 0.0)).r - texture(MaskSampler, uv - vec2(texelSize.x, 0.0)).r,
-    texture(MaskSampler, uv + vec2(0.0, texelSize.y)).r - texture(MaskSampler, uv - vec2(0.0, texelSize.y)).r
-    );
-    return grad * 0.018;
-}
-
-// ---------------------------------------------------------------------------
 
 void main() {
     vec4 scene = texture(SceneSampler, texCoord);
     float maskValue = texture(MaskSampler, texCoord).r;
 
-    if (maskValue < 0.5) {
+    if (maskValue < 0.001) {
         fragColor = scene;
         return;
     }
@@ -79,15 +68,17 @@ void main() {
         blurUV = vec2(0.5) + offset * 0.7;
     }
 
-    vec2 refraction = getRefraction(texCoord);
+    vec3 profile = boundary(texCoord);
+    vec2 refraction = profile.xy * texelSize * 9.0;
+    vec2 limit = texelSize * 0.5;
 
     // chromatic split, red sits closest to the surface, blue deepest
     vec3 blurChromatic = vec3(
-    texture(BlurSampler, clamp(blurUV + refraction * 1.40, vec2(0.001), vec2(0.999))).r,
-    texture(BlurSampler, clamp(blurUV + refraction * 1.00, vec2(0.001), vec2(0.999))).g,
-    texture(BlurSampler, clamp(blurUV + refraction * 0.60, vec2(0.001), vec2(0.999))).b
+    texture(BlurSampler, clamp(blurUV + refraction * 1.40, limit, 1.0 - limit)).r,
+    texture(BlurSampler, clamp(blurUV + refraction * 1.00, limit, 1.0 - limit)).g,
+    texture(BlurSampler, clamp(blurUV + refraction * 0.60, limit, 1.0 - limit)).b
     );
-    vec3 blurBase = texture(BlurSampler, clamp(blurUV, vec2(0.001), vec2(0.999))).rgb;
+    vec3 blurBase = texture(BlurSampler, clamp(blurUV, limit, 1.0 - limit)).rgb;
     vec3 blurMix = mix(blurBase, blurChromatic, 0.50);
 
     vec3 glassColor = adjustSaturation(blurMix, saturation);
@@ -96,7 +87,7 @@ void main() {
         glassColor = mix(glassColor, tintColor.rgb, tintIntensity);
     }
 
-    float edge = getEdge(texCoord);
+    float edge = clamp(length(profile.xy) + 0.45 * abs(maskValue - profile.z), 0.0, 1.0);
 
     if (edgeGlowIntensity > 0.001) {
         vec3 glowColor = (tintColor.a < 0.01) ? vec3(1.0) : tintColor.rgb;
@@ -110,10 +101,10 @@ void main() {
 
     // a couple of glints only along the rim, never inside the slab
     float glint = step(0.9965, hash12(floor(texCoord * resolution.xy * 0.85)));
-    glassColor += glint * 0.06 * (0.3 + edge * 0.7);
+    glassColor += glint * 0.06 * edge;
 
     glassColor = clamp(glassColor, vec3(0.0), vec3(1.0));
     glassColor += (hash12(floor(texCoord * resolution.xy)) - 0.5) * (1.0 / 255.0);
 
-    fragColor = vec4(clamp(glassColor, vec3(0.0), vec3(1.0)), 1.0);
+    fragColor = mix(scene, vec4(clamp(glassColor, 0.0, 1.0), 1.0), maskValue);
 }

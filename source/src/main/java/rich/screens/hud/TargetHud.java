@@ -13,7 +13,6 @@ import rich.util.network.Network;
 import rich.util.render.Render2D;
 import rich.util.render.font.Fonts;
 import rich.util.string.PlayerInteractionHelper;
-import rich.util.timer.StopWatch;
 
 import java.awt.*;
 
@@ -34,9 +33,11 @@ public class TargetHud extends AbstractHudElement {
     private static final float CONTENT_PADDING = 8f;
     private static final float HEALTH_SNAP_STEP = 0.25f;
 
-    private final StopWatch stopWatch = new StopWatch();
     private LivingEntity lastTarget;
-    private LivingEntity previousTarget;
+    private boolean departing;
+    private float arrival = 1;
+    private final HudText nameLabel = new HudText();
+    private final HudText healthLabel = new HudText();
 
     private float healthAnimation = 0;
     private float trailAnimation = 0;
@@ -52,7 +53,7 @@ public class TargetHud extends AbstractHudElement {
 
     @Override
     public boolean visible() {
-        return true;
+        return lastTarget != null && lastTarget.getEntityWorld() == mc.world;
     }
 
     @Override
@@ -66,17 +67,18 @@ public class TargetHud extends AbstractHudElement {
             newTarget = mc.player;
         }
 
-        if (newTarget != lastTarget) {
-            previousTarget = lastTarget;
-            lastTarget = newTarget;
-            if (newTarget != null) {
-                startAnimation();
-                stopWatch.reset();
+        if (newTarget == null) {
+            if (!departing) {
+                departing = true;
+                stopAnimation();
             }
-        }
-
-        if (lastTarget == null && stopWatch.finished(10)) {
-            stopAnimation();
+            if (scaleAnimation.isFinished(rich.util.animations.Direction.BACKWARDS)
+                    || lastTarget != null && lastTarget.getEntityWorld()!=mc.world) lastTarget = null;
+        } else {
+            if (newTarget != lastTarget) arrival = 0;
+            lastTarget = newTarget;
+            departing = false;
+            startAnimation();
         }
     }
 
@@ -159,7 +161,7 @@ public class TargetHud extends AbstractHudElement {
     @Override
     public void drawDraggable(DrawContext context, int alpha) {
         if (alpha <= 0) return;
-        if (lastTarget == null) return;
+        if (lastTarget == null || lastTarget.getEntityWorld() != mc.world) return;
 
         long currentTime = System.currentTimeMillis();
         float deltaTime = (currentTime - lastUpdateTime) / 1000.0f;
@@ -172,12 +174,15 @@ public class TargetHud extends AbstractHudElement {
         setWidth(130);
         setHeight(44);
 
-        float scaleAlpha = scaleAnimation.getOutput().floatValue();
+        float scaleAlpha = HudStyle.experimental() ? 1 : scaleAnimation.getOutput().floatValue();
         float alphaMul = HudStyle.alphaMulFrom255(alpha);
         float finalAlpha = Math.min(scaleAlpha, alphaMul);
 
         drawBackground(x, y, finalAlpha);
-        drawFace(x, y, finalAlpha);
+        arrival = HudStyle.follow(arrival,1);
+        try (var face = rich.util.render.UiPose.around(x+23,y+22,.88f+.12f*arrival,0,0,arrival).push()) {
+            drawFace(x,y,finalAlpha);
+        }
         drawContent(x, y, finalAlpha, deltaTime);
     }
 
@@ -270,9 +275,9 @@ public class TargetHud extends AbstractHudElement {
         String hpStr = getHealthString(snappedHealth);
         float hpWidth = Fonts.BOLD.getWidth(hpStr, 5.5f);
 
-        Fonts.BOLD.draw(name, contentX, nameY, 5.5f,
+        nameLabel.draw(Fonts.BOLD,name, contentX, nameY, 5.5f,
                 new Color(255, 255, 255, (int) (255 * alpha)).getRGB());
-        Fonts.BOLD.draw(hpStr, contentX + BAR_WIDTH + 6 - hpWidth, nameY, 5.5f,
+        healthLabel.draw(Fonts.BOLD,hpStr, contentX + BAR_WIDTH + 6 - hpWidth, nameY, 5.5f,
                 new Color(200, 215, 230, (int) (255 * alpha)).getRGB());
     }
 

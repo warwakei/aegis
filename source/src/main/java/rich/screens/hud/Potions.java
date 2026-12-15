@@ -101,6 +101,7 @@ public class Potions extends AbstractHudElement {
     }
 
     private float lerp(float current, float target, float deltaTime) {
+        if (HudStyle.experimental()) return HudStyle.follow(current,target);
         float factor = (float) (1.0 - Math.pow(0.001, deltaTime * ANIMATION_SPEED));
         return current + (target - current) * factor;
     }
@@ -267,9 +268,9 @@ public class Potions extends AbstractHudElement {
         HudStyle.inset(badgeX, badgeY, 14, 12, 3, alphaFactor, HudStyle.Variant.ACCENT);
         Fonts.HUD_ICONS.draw("f", badgeX + 2, badgeY + 1, 10, ClickGuiPalette.textMuted(alphaFactor));
 
-        Fonts.BOLD.draw("Potions", x + 8, y + 6.5f, 6, ClickGuiPalette.textPrimary(alphaFactor));
+        HudStyle.heading("Potions", x + 8, y + 6.5f, ClickGuiPalette.textPrimary(alphaFactor));
 
-        int moduleOffset = 23;
+        float moduleOffset = 23;
 
         if (showExample) {
             String name = "Example Effect";
@@ -289,7 +290,7 @@ public class Potions extends AbstractHudElement {
             context.getMatrices().pushMatrix();
             context.getMatrices().translate(iconX, iconY);
             context.getMatrices().scale(scale, scale);
-            context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, randomTexture, 0, 0, 18, 18);
+            context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, randomTexture, 0, 0, 18, 18, rich.util.render.UiPose.current().color(0xFFFFFFFF));
             context.getMatrices().popMatrix();
 
             float nameX = x + 20;
@@ -342,7 +343,7 @@ public class Potions extends AbstractHudElement {
                 context.getMatrices().translate(iconX, iconY);
                 context.getMatrices().scale(scale, scale);
                 int iconColor = new Color(255, 255, 255, blinkAlpha).getRGB();
-                context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, effectTexture, 0, 0, 18, 18, iconColor);
+                context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, effectTexture, 0, 0, 18, 18, rich.util.render.UiPose.current().color(iconColor));
                 context.getMatrices().popMatrix();
 
                 float nameX = x + 20;
@@ -355,7 +356,7 @@ public class Potions extends AbstractHudElement {
 
                 Fonts.BOLD.draw(timer, timerBoxX + 2, y + moduleOffset - 1, 6, timerColor);
 
-                moduleOffset += (int) (animation * 11);
+                moduleOffset += animation * 11;
             }
         }
 

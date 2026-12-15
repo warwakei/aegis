@@ -1,9 +1,10 @@
 package rich.modules.impl.player;
 
-import antidaunleak.api.annotation.Native;
 import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
 import net.minecraft.item.Item;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
 import rich.events.api.EventHandler;
@@ -31,15 +32,14 @@ public class ItemScroller extends ModuleStructure {
     }
 
     @EventHandler
-    @Native(type = Native.Type.VMProtectBeginUltra)
     public void onHandledScreen(HandledScreenEvent e) {
         if (mc.player == null) return;
 
         Slot hoverSlot = e.getSlotHover();
         SlotActionType actionType = getActionType();
 
-        if (PlayerInteractionHelper.isKey(mc.options.sneakKey)
-                && !PlayerInteractionHelper.isKey(mc.options.sprintKey)
+        if (isHeld(mc.options.sneakKey)
+                && !isHeld(mc.options.sprintKey)
                 && hoverSlot != null
                 && hoverSlot.hasStack()
                 && actionType != null
@@ -53,17 +53,21 @@ public class ItemScroller extends ModuleStructure {
         }
     }
 
-    @Native(type = Native.Type.VMProtectBeginMutation)
+    private boolean isHeld(KeyBinding binding) {
+        InputUtil.Key key = InputUtil.fromTranslationKey(binding.getBoundKeyTranslationKey());
+        if (key.getCategory() == InputUtil.Type.SCANCODE) return binding.isPressed();
+        return PlayerInteractionHelper.isKey(key.getCategory(), key.getCode());
+    }
+
     private SlotActionType getActionType() {
-        return PlayerInteractionHelper.isKey(mc.options.dropKey)
+        return isHeld(mc.options.dropKey)
                 ? SlotActionType.THROW
-                : PlayerInteractionHelper.isKey(mc.options.attackKey)
+                : isHeld(mc.options.attackKey)
                 ? SlotActionType.QUICK_MOVE
                 : null;
     }
 
     @EventHandler
-    @Native(type = Native.Type.VMProtectBeginUltra)
     public void onClickSlot(ClickSlotEvent e) {
         if (mc.player == null) return;
 
@@ -73,20 +77,21 @@ public class ItemScroller extends ModuleStructure {
         Slot slot = mc.player.currentScreenHandler.getSlot(slotId);
         Item item = slot.getStack().getItem();
 
-        if (item != null
-                && PlayerInteractionHelper.isKey(mc.options.sneakKey)
-                && PlayerInteractionHelper.isKey(mc.options.sprintKey)
+        if (slot.hasStack()
+                && (e.getActionType() == SlotActionType.QUICK_MOVE || e.getActionType() == SlotActionType.THROW)
+                && isHeld(mc.options.sneakKey)
+                && isHeld(mc.options.sprintKey)
                 && stopWatch.every(50)) {
 
             processSlotClick(slot, item, e);
         }
     }
 
-    @Native(type = Native.Type.VMProtectBeginUltra)
     private void processSlotClick(Slot slot, Item item, ClickSlotEvent e) {
         getSlots()
-                .filter(s -> s.getStack().getItem().equals(item) && s.inventory.equals(slot.inventory))
-                .forEach(s -> InventoryUtils.click(s.id, 1, e.getActionType()));
+                .filter(s -> s != slot && s.hasStack() && s.getStack().getItem().equals(item) && s.inventory.equals(slot.inventory))
+                .map(s -> s.id).toList()
+                .forEach(id -> InventoryUtils.click(id, e.getActionType() == SlotActionType.THROW ? 1 : 0, e.getActionType()));
     }
 
     private Stream<Slot> getSlots() {

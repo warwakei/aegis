@@ -1,10 +1,7 @@
 package rich.modules.impl.movement;
 
-import antidaunleak.api.annotation.Native;
-import lombok.Getter;
-import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
+import net.minecraft.entity.effect.StatusEffects;
 import rich.events.api.EventHandler;
-import rich.events.impl.PacketEvent;
 import rich.events.impl.TickEvent;
 import rich.modules.module.ModuleStructure;
 import rich.modules.module.category.ModuleCategory;
@@ -16,74 +13,28 @@ public class AutoSprint extends ModuleStructure {
         return Instance.get(AutoSprint.class);
     }
 
-    private static volatile boolean serverSprintState = false;
-
-    @Getter
-    private final BooleanSetting noReset = new BooleanSetting("Не сбрасывать спринт", "Don't reset sprint for crits")
-            .setValue(false);
+    private final BooleanSetting using = new BooleanSetting("При использовании", "Продолжать при использовании предмета").setValue(false);
+    private final BooleanSetting water = new BooleanSetting("В воде", "Разрешать подводный спринт").setValue(true);
+    private final BooleanSetting airborne = new BooleanSetting("В воздухе", "Возобновлять спринт в прыжке").setValue(true);
 
     public AutoSprint() {
-        super("AutoSprint", ModuleCategory.MOVEMENT);
-        settings(noReset);
+        super("AutoSprint", "Автоматический спринт вперёд", ModuleCategory.MOVEMENT);
+        settings(using, water, airborne);
     }
 
     @EventHandler
-    @Native(type = Native.Type.VMProtectBeginMutation)
-    public void onPacket(PacketEvent event) {
-        if (event.getType() != PacketEvent.Type.SEND)
-            return;
-        if (!(event.getPacket() instanceof ClientCommandC2SPacket packet))
-            return;
-
-        if (packet.getMode() == ClientCommandC2SPacket.Mode.START_SPRINTING) {
-            if (serverSprintState) {
-                event.cancel();
-                return;
-            }
-            serverSprintState = true;
-        } else if (packet.getMode() == ClientCommandC2SPacket.Mode.STOP_SPRINTING) {
-            if (!serverSprintState) {
-                event.cancel();
-                return;
-            }
-            serverSprintState = false;
+    public void onTick(TickEvent event) {
+        var p = mc.player;
+        if (p == null || !p.isAlive() || p.isSpectator() || p.hasVehicle() || p.isGliding()
+                || p.isSprinting() || p.isSleeping() || p.hasStatusEffect(StatusEffects.BLINDNESS)) return;
+        if (p.isUsingItem() && !using.isValue()) return;
+        if (p.horizontalCollision && !p.collidedSoftly || p.isSneaking() && !p.isSwimming()) return;
+        if (p.getHungerManager().getFoodLevel() <= 6 && !p.getAbilities().allowFlying) return;
+        if (p.isTouchingWater()) {
+            if (!water.isValue() || !p.isSubmergedInWater()) return;
+        } else if (!airborne.isValue() && !p.isOnGround()) return;
+        if (p.forwardSpeed > 0 && p.input.playerInput.forward() && !p.input.playerInput.backward()) {
+            p.setSprinting(true);
         }
-    }
-
-    public static boolean isServerSprinting() {
-        return serverSprintState;
-    }
-
-    public static void resetServerState() {
-        serverSprintState = false;
-    }
-
-    @EventHandler
-    @Native(type = Native.Type.VMProtectBeginUltra)
-    public void onTick(TickEvent e) {
-        if (mc.player == null)
-            return;
-
-        processSprint();
-    }
-
-    @Native(type = Native.Type.VMProtectBeginMutation)
-    private void processSprint() {
-        boolean horizontal = mc.player.horizontalCollision && !mc.player.collidedSoftly;
-        boolean sneaking = mc.player.isSneaking() && !mc.player.isSwimming();
-        boolean canSprint = !horizontal && mc.player.forwardSpeed > 0;
-
-        if (sneaking)
-            return;
-
-        if (canSprint && !mc.player.isSprinting()) {
-            mc.player.setSprinting(true);
-        }
-    }
-
-    @Override
-    @Native(type = Native.Type.VMProtectBeginMutation)
-    public void deactivate() {
-        resetServerState();
     }
 }

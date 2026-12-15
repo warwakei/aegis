@@ -54,6 +54,10 @@ public class Arc2D {
 
     public static void draw(Matrix4f matrix, float x, float y, float size, float thickness, float degree,
                             float rotation, float z, int... colors) {
+        var pose = rich.util.render.UiPose.current();
+        if (pose != rich.util.render.UiPose.IDENTITY) {
+            x = pose.x(x); y = pose.y(y); size *= pose.scale(); thickness *= pose.scale(); colors = pose.colors(colors);
+        }
         if (pipeline == null)
             init();
         if (pipeline == null || uniformBuffer == null)
@@ -112,7 +116,8 @@ public class Arc2D {
                 OptionalDouble.of(1.0))) {
             pass.setPipeline(pipeline);
             pass.setUniform("Uniforms", uniformBuffer);
-            pass.draw(0, 6);
+            boolean timed = rich.util.render.FrameProfiler.startDraw("Arc2D");
+            try { pass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
     }
 

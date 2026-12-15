@@ -218,7 +218,8 @@ public class HoloSheenPipeline {
                 renderPass.bindTexture("NoiseSampler", noiseTextureView, sampler);
             }
 
-            renderPass.draw(0, 6);
+            boolean timed = rich.util.render.FrameProfiler.startDraw("HoloSheen");
+            try { renderPass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
     }
 

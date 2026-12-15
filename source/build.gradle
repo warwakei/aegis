@@ -63,6 +63,9 @@ loom {
 }
 
 dependencies {
+    for (String library : ['mp3spi-1.9.5.4', 'jlayer-1.0.1.4', 'tritonus-share-0.3.7.4', 'jflac-codec-1.5.2']) {
+        include(implementation(name: library))
+    }
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"

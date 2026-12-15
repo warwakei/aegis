@@ -28,8 +28,8 @@ public final class ClickGuiPalette {
     }
 
     public static int border(float alphaMul) {
-        int a = (int) (180 * alphaMul);
-        return new Color(40, 44, 58, a).getRGB();
+        int a = (int) (175 * alphaMul);
+        return new Color(52, 60, 78, a).getRGB();
     }
 
     public static int borderSubtle(float alphaMul) {
@@ -43,8 +43,8 @@ public final class ClickGuiPalette {
     }
 
     public static int panelList(float alphaMul) {
-        int a = (int) (40 * alphaMul);
-        return new Color(8, 9, 16, a).getRGB();
+        int a = (int) (115 * alphaMul);
+        return new Color(17, 21, 32, a).getRGB();
     }
 
     public static int textPrimary(float alphaMul) {
@@ -53,8 +53,8 @@ public final class ClickGuiPalette {
     }
 
     public static int textMuted(float alphaMul) {
-        int a = (int) (160 * alphaMul);
-        return new Color(110, 117, 135, a).getRGB();
+        int a = (int) (195 * alphaMul);
+        return new Color(145, 155, 175, a).getRGB();
     }
 
     public static int accentLine(float alphaMul) {

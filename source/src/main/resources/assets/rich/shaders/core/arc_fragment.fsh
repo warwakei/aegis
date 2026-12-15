@@ -69,7 +69,8 @@ void main() {
     float s = sin(-rotRad);
     p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
 
-    float degRad = radians(uParams.z) * 0.5;
+    if (uParams.z <= 0.0 || uParams.y <= 0.0) discard;
+    float degRad = radians(min(uParams.z, 360.0)) * 0.5;
 
     float ra = uParams.x * 0.5 - uParams.y * 0.5;
     float rb = uParams.y * 0.5;
@@ -79,7 +80,7 @@ void main() {
     float dist = sdArc(p, sc.x, sc.y, ra, rb);
 
     // pixel-space antialiasing, scaled by the gui scale factor
-    float aaWidth = 1.8 / uScreenInfo.y;
+    float aaWidth = max(0.7 * length(vec2(dFdx(dist), dFdy(dist))), 0.0001);
     float alpha = 1.0 - smoothstep(-aaWidth, aaWidth, dist);
 
     if (alpha <= 0.001) {
@@ -93,7 +94,7 @@ void main() {
     float focal = mix(1.12, 0.92, across);
 
     // tiny dither keeps the gradient from banding on wide arcs
-    float dither = (hash12(floor(vPixelCoord)) - 0.5) * (0.8 / 255.0);
+    float dither = (hash12(floor(gl_FragCoord.xy)) - 0.5) * (0.8 / 255.0);
 
     fragColor = vec4(color.rgb * focal + dither, color.a * alpha);
 }

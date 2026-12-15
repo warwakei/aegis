@@ -4,7 +4,6 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.hud.PlayerListHud;
 import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.scoreboard.Scoreboard;
 import net.minecraft.scoreboard.Team;
 import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
@@ -14,13 +13,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import rich.util.PlayerPrefixUtils;
+import rich.util.PlayerPresence;
 
 import java.util.*;
-import java.util.regex.Pattern;
 
 @Mixin(PlayerListHud.class)
 public class PlayerListHudMixin {
-    private static final Pattern NAME_PATTERN = Pattern.compile("^\\w{3,16}$");
 
     @Inject(method = "collectPlayerEntries", at = @At("RETURN"), cancellable = true)
     private void addVanishedEntries(CallbackInfoReturnable<List<PlayerListEntry>> cir) {
@@ -28,20 +26,9 @@ public class PlayerListHudMixin {
         List<PlayerListEntry> originalList = new ArrayList<>(cir.getReturnValue());
         List<PlayerListEntry> vanishedList = new ArrayList<>();
 
-        Scoreboard scoreboard = client.world.getScoreboard();
-        List<Team> teams = new ArrayList<>(scoreboard.getTeams());
-        teams.sort(Comparator.comparing(Team::getName));
-
-        Collection<PlayerListEntry> online = client.player.networkHandler.getPlayerList();
-
-        for (Team team : teams) {
-            Collection<String> members = team.getPlayerList();
-            if (members.size() != 1) continue;
-            String name = members.iterator().next();
-            if (!NAME_PATTERN.matcher(name).matches()) continue;
-
-            boolean present = online.stream().anyMatch(e -> e.getProfile() != null && name.equals(e.getProfile().name()));
-            if (present) continue;
+        for (var vanished : PlayerPresence.vanished(client, PlayerPresence.online(client))) {
+            String name = vanished.name();
+            Team team = vanished.team();
 
             MutableText displayName = Text.empty()
                     .append(Text.literal("[").formatted(Formatting.GRAY))

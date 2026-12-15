@@ -173,6 +173,7 @@ public class Staff extends AbstractHudElement {
     }
 
     private float lerp(float current, float target, float deltaTime) {
+        if (HudStyle.experimental()) return HudStyle.follow(current,target);
         float factor = (float) (1.0 - Math.pow(0.001, deltaTime * ANIMATION_SPEED));
         return current + (target - current) * factor;
     }
@@ -268,9 +269,9 @@ public class Staff extends AbstractHudElement {
         float badgeY = y + 5;
         HudStyle.inset(badgeX, badgeY, 14, 12, 3, alphaFactor, HudStyle.Variant.ACCENT);
         Fonts.ICONS.draw("E", badgeX + 3f, badgeY + 2.5f, 8, ClickGuiPalette.textMuted(alphaFactor));
-        Fonts.BOLD.draw("Staff", x + 8, y + 6.5f, 6, ClickGuiPalette.textPrimary(alphaFactor));
+        HudStyle.heading("Staff", x + 8, y + 6.5f, ClickGuiPalette.textPrimary(alphaFactor));
 
-        int moduleOffset = 23;
+        float moduleOffset = 23;
 
         Identifier exampleSkin = getCachedSkin();
 
@@ -317,7 +318,7 @@ public class Staff extends AbstractHudElement {
 
                 drawStatusCircle(circleX, circleY, textAlpha);
 
-                moduleOffset += (int) (animation * 11);
+                moduleOffset += animation * 11;
             }
         }
 

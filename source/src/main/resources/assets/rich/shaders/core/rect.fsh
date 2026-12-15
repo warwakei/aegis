@@ -30,7 +30,7 @@ vec3 toLinear(vec3 srgb) {
 }
 
 vec3 toSRGB(vec3 linear) {
-    return sqrt(linear);
+    return sqrt(max(linear, vec3(0.0)));
 }
 
 vec4 toLinear(vec4 srgb) {
@@ -121,7 +121,7 @@ void main() {
     vec4 currentRadii = min(radii, vec4(maxRadius));
 
     float rectSDF = roundedBoxSDF(center, halfRectSize, currentRadii);
-    float pixelWidth = fwidth(rectSDF);
+    float pixelWidth = 0.72 * length(vec2(dFdx(rectSDF), dFdy(rectSDF)));
     float smoothing = max(pixelWidth, 0.5 / screen.z);
     float rectAlpha = 1.0 - smoothstep(-smoothing, smoothing, rectSDF);
 
@@ -131,15 +131,14 @@ void main() {
     vec2 edgeUv = abs(uv * 2.0 - 1.0);
     float edgeFactor = 1.0 - clamp(max(edgeUv.x, edgeUv.y), 0.0, 1.0);
     float innerLight = pow(edgeFactor, 1.6) * 0.22;
-    rectColor.rgb += innerLight * vec3(0.80, 0.88, 1.0);
+    rectColor.rgb += (1.0 - rectColor.rgb) * innerLight * vec3(0.50, 0.55, 0.65);
 
     // top sheen line, barely there
     float rim = smoothstep(0.0, 1.6, pixelCoord.y) * (1.0 - smoothstep(1.6, 5.0, pixelCoord.y));
     rectColor.rgb += rim * 0.035 * vec3(0.9, 0.95, 1.0);
 
     // ditherified grain so wide gradients never band
-    float grainTime = screen.x * 0.001;
-    float grain = hash12(pixelCoord + vec2(grainTime * 3.0, grainTime * 1.7)) - 0.5;
+    float grain = hash12(floor(gl_FragCoord.xy)) - 0.5;
     rectColor.rgb += grain * (0.9 / 255.0) * rectColor.a;
 
     rectColor.a *= rectAlpha;
@@ -147,13 +146,20 @@ void main() {
     // shadow: broadened penumbra for a softer, premium falloff
     vec2 shadowFragCoord = pixelCoord - shadowOffsetAndRadius.xy - halfRectSize;
     float shadowSDF = roundedBoxSDF(shadowFragCoord, halfRectSize, currentRadii);
-    float shadowAlpha = 1.0 - smoothstep(-shadowOffsetAndRadius.z, shadowOffsetAndRadius.z, shadowSDF);
+    if (shadowColor.a <= 0.0) {
+        fragColor = rectColor;
+        return;
+    }
+    float softness = max(shadowOffsetAndRadius.z, 0.001);
+    float shadowAlpha = 1.0 - smoothstep(-softness, softness, shadowSDF);
 
     vec4 finalShadowColor = shadowColor;
     finalShadowColor.a *= shadowAlpha;
 
-    float penumbra = smoothstep(shadowOffsetAndRadius.z * 0.3, shadowOffsetAndRadius.z * 2.0, abs(shadowSDF));
+    float penumbra = smoothstep(softness * 0.3, softness * 2.0, abs(shadowSDF));
     finalShadowColor.a *= (1.0 - penumbra * 0.50);
 
-    fragColor = rectColor + finalShadowColor * (1.0 - rectColor.a);
+    float behind = finalShadowColor.a * (1.0 - rectColor.a);
+    float alpha = rectColor.a + behind;
+    fragColor = vec4((rectColor.rgb * rectColor.a + finalShadowColor.rgb * behind) / max(alpha, 0.00001), alpha);
 }

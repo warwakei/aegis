@@ -12,6 +12,7 @@ import java.util.List;
 public class HudManager {
 
     private final List<HudElement> elements = new ArrayList<>();
+    private final HudMotion motion = new HudMotion();
     private boolean initialized = false;
 
     public HudManager() {
@@ -33,6 +34,9 @@ public class HudManager {
         register(new Info());
         register(new Staff());
         register(new Inventory());
+        register(new PerformanceProfiler());
+        register(new AudioVisualizer());
+        register(new DynamicIsland());
 
         initialized = true;
 
@@ -51,12 +55,30 @@ public class HudManager {
 
     public void render(DrawContext context, float tickDelta, int mouseX, int mouseY) {
         Hud hud = Hud.getInstance();
-        if (hud == null || !hud.isState()) return;
-
-        for (HudElement element : elements) {
-            if (isElementEnabled(element)) {
-                element.render(context, tickDelta);
+        if (hud == null) return;
+        if (!hud.experimental()) {
+            motion.reset();
+            if (hud.isState()) for (HudElement element : elements)
+                if (isElementEnabled(element)) element.render(context,tickDelta);
+            return;
+        }
+        var screen = net.minecraft.client.MinecraftClient.getInstance().currentScreen;
+        boolean showing = hud.isState() && !(hud.hideOnDropdown.isValue()
+                && screen instanceof rich.screens.dropdown.DropdownScreen);
+        if (!motion.begin(hud,showing)) return;
+        boolean chat = screen instanceof net.minecraft.client.gui.screen.ChatScreen;
+        if (!chat) {
+            mouseX = (int)Drag.coordinate(mouseX);
+            mouseY = (int)Drag.coordinate(mouseY);
+        }
+        HudElement hovered = showing && chat ? getElementAt(mouseX,mouseY) : null;
+        try {
+            HudStyle.begin(hud);
+            for (HudElement element : elements) {
+                motion.render(element,showing && isElementEnabled(element),context,tickDelta,hovered==element,mouseX,mouseY,hud);
             }
+        } finally {
+            HudStyle.end();
         }
     }
 
@@ -73,15 +95,17 @@ public class HudManager {
         if (hud == null || !hud.isState()) return false;
 
         String name = element.getName();
-        return hud.interfaceSettings.isSelected(name);
+        return hud.interfaceSettings.isSelected(name) || hud.widgets.isSelected(name);
     }
 
     public HudElement getElementAt(double mouseX, double mouseY) {
         for (int i = elements.size() - 1; i >= 0; i--) {
             HudElement element = elements.get(i);
-            if (isElementEnabled(element) && element.visible()) {
-                if (mouseX >= element.getX() && mouseX <= element.getX() + element.getWidth() &&
-                        mouseY >= element.getY() && mouseY <= element.getY() + element.getHeight()) {
+            if (isElementEnabled(element) && (Hud.getInstance().experimental() ? HudMotion.wantsDisplay(element) : element.visible())) {
+                var pose = motion.pose(element);
+                double x = pose.localX(mouseX), y = pose.localY(mouseY);
+                if (pose.opacity()>.08f && x>=element.getX() && x<=element.getX()+element.getWidth()
+                        && y>=element.getY() && y<=element.getY()+element.getHeight()) {
                     return element;
                 }
             }
@@ -89,15 +113,14 @@ public class HudManager {
         return null;
     }
 
+    rich.util.render.UiPose displayedPose(HudElement element) { return motion.pose(element); }
+
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        for (HudElement element : elements) {
-            if (isElementEnabled(element)) {
-                if (element.mouseClicked(mouseX, mouseY, button)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        HudElement hit = getElementAt(mouseX, mouseY);
+        if (hit == null) return false;
+        motion.press(hit);
+        var pose = motion.pose(hit);
+        return hit.mouseClicked(pose.localX(mouseX),pose.localY(mouseY),button);
     }
 
     public void saveConfig() {

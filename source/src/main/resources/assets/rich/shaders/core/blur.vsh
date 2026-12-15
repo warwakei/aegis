@@ -6,6 +6,11 @@ layout(std140) uniform BlurData {
     vec4 framebufferSize;
     vec4 radii;
     vec4 color; // tint
+    vec4 lens;     // bend, width, dispersion, specular
+    vec4 grade;    // saturation, contrast, exposure, automatic tint
+    vec4 finish;   // grain, light angle, edge diffusion, jitter
+    vec4 material; // tint, diffusion, dark edge, clarity
+    vec4 pointer;  // local position, intensity, reserved
 };
 
 out vec2 fragCoord;

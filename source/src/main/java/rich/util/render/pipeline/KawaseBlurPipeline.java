@@ -127,8 +127,10 @@ public class KawaseBlurPipeline {
         initialized = true;
     }
 
-    private void ensureFramebuffers(int width, int height) {
-        if (width == lastWidth && height == lastHeight) return;
+    private int allocatedLevels;
+
+    private void ensureFramebuffers(int width, int height, int levels) {
+        if (width == lastWidth && height == lastHeight && levels <= allocatedLevels) return;
 
         cleanupFramebuffers();
 
@@ -143,9 +145,9 @@ public class KawaseBlurPipeline {
         int w = width;
         int h = height;
 
-        for (int i = 0; i < MAX_ITERATIONS; i++) {
-            w = Math.max(1, w / 2);
-            h = Math.max(1, h / 2);
+        for (int i = 0; i < levels; i++) {
+            w = Math.max(1, (w + 1) / 2);
+            h = Math.max(1, (h + 1) / 2);
 
             final int index = i;
             final int fw = w;
@@ -164,6 +166,8 @@ public class KawaseBlurPipeline {
             );
             downTextureViews[i] = RenderSystem.getDevice().createTextureView(downTextures[i]);
 
+            // The deepest level goes directly into the next larger target.
+            if (i == levels - 1) continue;
             upTextures[i] = RenderSystem.getDevice().createTexture(
                     () -> "minecraft:kawase_up_" + index,
                     GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
@@ -173,6 +177,7 @@ public class KawaseBlurPipeline {
             upTextureViews[i] = RenderSystem.getDevice().createTextureView(upTextures[i]);
         }
 
+        allocatedLevels = levels;
         lastWidth = width;
         lastHeight = height;
     }
@@ -211,12 +216,15 @@ public class KawaseBlurPipeline {
 
     public GpuTextureView blur(GpuTexture sourceTexture, GpuTextureView sourceView, int width, int height, int iterations, float offset) {
         if (sourceTexture == null || sourceView == null) return null;
+        if (rich.util.render.shader.PipelineWarmup.failed(DOWN_PIPELINE_ID)
+                || rich.util.render.shader.PipelineWarmup.failed(UP_PIPELINE_ID)) return sourceView;
 
         ensureInitialized();
-        ensureFramebuffers(width, height);
+
 
         iterations = Math.min(iterations, MAX_ITERATIONS);
         if (iterations < 1) iterations = 1;
+        ensureFramebuffers(width, height, iterations);
 
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
         GpuSampler sampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
@@ -259,7 +267,8 @@ public class KawaseBlurPipeline {
                 renderPass.setUniform("DynamicTransforms", dynamicTransforms);
                 renderPass.setUniform("KawaseData", uniformBuffer);
 
-                renderPass.draw(0, 6);
+                boolean timed = rich.util.render.FrameProfiler.startDraw("Kawase");
+                try { renderPass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
             }
 
             currentSource = downTextureViews[i];
@@ -267,7 +276,7 @@ public class KawaseBlurPipeline {
             currentHeight = targetHeight;
         }
 
-        for (int i = iterations - 1; i >= 0; i--) {
+        for (int i = iterations - 2; i >= 0; i--) {
             prepareUniformData(currentWidth, currentHeight, offset);
             encoder.writeToBuffer(uniformBuffer.slice(), dataBuffer);
 
@@ -288,7 +297,8 @@ public class KawaseBlurPipeline {
                 renderPass.setUniform("DynamicTransforms", dynamicTransforms);
                 renderPass.setUniform("KawaseData", uniformBuffer);
 
-                renderPass.draw(0, 6);
+                boolean timed = rich.util.render.FrameProfiler.startDraw("Kawase");
+                try { renderPass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
             }
 
             currentSource = upTextureViews[i];
@@ -315,7 +325,8 @@ public class KawaseBlurPipeline {
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
             renderPass.setUniform("KawaseData", uniformBuffer);
 
-            renderPass.draw(0, 6);
+            boolean timed = rich.util.render.FrameProfiler.startDraw("Kawase");
+            try { renderPass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
 
         return finalTextureView;
@@ -345,6 +356,7 @@ public class KawaseBlurPipeline {
             MemoryUtil.memFree(dataBuffer);
             dataBuffer = null;
         }
+        allocatedLevels = lastWidth = lastHeight = 0;
         initialized = false;
     }
 }

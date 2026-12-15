@@ -72,8 +72,22 @@ public abstract class GameRendererMixin {
     @Shadow
     public abstract float getFov(Camera camera, float tickDelta, boolean changingFov);
 
+    @Inject(method = "render", at = @At("HEAD"))
+    private void aegisBeginFrame(RenderTickCounter counter, boolean tick, CallbackInfo ci) {
+        rich.util.render.FrameProfiler.beginFrame();
+        var init = Initialization.getInstance();
+        if (init != null && init.getManager() != null && init.getManager().getRenderCore() != null)
+            init.getManager().getRenderCore().beginFrame();
+    }
+
+    @Inject(method = "render", at = @At("RETURN"))
+    private void aegisEndFrame(RenderTickCounter counter, boolean tick, CallbackInfo ci) {
+        rich.util.render.FrameProfiler.endFrame();
+    }
+
     @Inject(method = "close", at = @At("RETURN"))
     private void onClose(CallbackInfo ci) {
+        rich.util.render.FrameProfiler.close();
         if (Initialization.getInstance() != null && Initialization.getInstance().getManager() != null && Initialization.getInstance().getManager().getRenderCore() != null) {
             Initialization.getInstance().getManager().getRenderCore().close();
         }
@@ -172,13 +186,17 @@ public abstract class GameRendererMixin {
         DrawContext context = new DrawContext(client, guiState, mouseX, mouseY);
 
         Hud hud = Hud.getInstance();
-        if (hud != null && hud.isState()) {
+        if (hud != null && (hud.isState() || hud.experimental()) && !client.options.hudHidden) {
             boolean isChatScreen = client.currentScreen instanceof ChatScreen;
             Drag.onDraw(context, mouseX, mouseY, tickDelta, isChatScreen);
         }
 
         if (client.currentScreen instanceof ClickGui clickGui) {
             clickGui.renderOverlay(context, tickCounter);
+        }
+
+        if (client.currentScreen instanceof rich.screens.dropdown.DropdownScreen dropdown) {
+            dropdown.renderOverlay(context, tickCounter);
         }
 
         guiRenderer.render(fogRenderer.getFogBuffer(FogRenderer.FogType.NONE));
@@ -188,6 +206,7 @@ public abstract class GameRendererMixin {
     private boolean shouldRenderOnTop(Screen screen) {
         if (screen == null) return true;
         if (screen instanceof ClickGui) return true;
+        if (screen instanceof rich.screens.dropdown.DropdownScreen) return true;
         if (screen instanceof ChatScreen) return true;
         return false;
     }

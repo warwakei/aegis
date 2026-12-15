@@ -34,7 +34,6 @@ import rich.modules.module.ModuleStructure;
 import rich.modules.module.category.ModuleCategory;
 import rich.modules.module.setting.implement.*;
 import rich.util.Instance;
-import rich.util.FpsThrottler;
 import rich.util.player.PlayerSimulation;
 import rich.util.math.TaskPriority;
 
@@ -223,7 +222,6 @@ public class Aura extends ModuleStructure {
                 .resetPendingState();
         target = null;
         lastTarget = null;
-        FpsThrottler.reset();
         silentMaceHandler.forceReset();
         shieldBreakerHandler.forceReset();
         // сброс флайми
@@ -253,12 +251,6 @@ public class Aura extends ModuleStructure {
             shieldBreakerHandler.onTick(target);
         }
 
-        // фпс троттлер чек
-        if (target != null) {
-            FpsThrottler.updateTarget(target.getName().getString());
-        } else {
-            FpsThrottler.updateTarget(null);
-        }
     }
 
     @EventHandler

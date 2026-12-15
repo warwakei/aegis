@@ -23,12 +23,21 @@ public class KeyboardMixin {
     @Shadow
     private MinecraftClient client;
 
-    @Inject(method = "onKey", at = @At("HEAD"))
+    @Inject(method = "onKey", at = @At("HEAD"), cancellable = true)
     private void onKey(long window, int action, KeyInput input, CallbackInfo ci) {
         if (input.key() != GLFW.GLFW_KEY_UNKNOWN && window == client.getWindow().getHandle()) {
 
+            if (input.key() == GLFW.GLFW_KEY_DELETE && canOpenClickGui()) {
+                if (action == GLFW.GLFW_PRESS) {
+                    client.setScreen(rich.screens.dropdown.DropdownScreen.INSTANCE);
+                    ci.cancel();
+                    return;
+                }
+            }
+
             if (action == 0 && input.key() == BindConfig.getInstance().getBindKey() && canOpenClickGui()) {
-                ClickGui.INSTANCE.openGui();
+                if (rich.command.SetOptions.dropdown) client.setScreen(rich.screens.dropdown.DropdownScreen.INSTANCE);
+                else ClickGui.INSTANCE.openGui();
             }
 
             EventManager.callEvent(new KeyEvent(client.currentScreen, InputUtil.Type.KEYSYM, input.key(), action));

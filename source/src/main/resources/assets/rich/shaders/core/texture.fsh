@@ -37,6 +37,7 @@ void main() {
     float edgeSmoothing = fwidth(dist);
     float alpha = clamp(0.5 - dist / max(edgeSmoothing, 0.0001), 0.0, 1.0);
 
+    vec2 dx = dFdx(texCoord), dy = dFdy(texCoord);
     if (alpha <= 0.0) {
         discard;
     }
@@ -49,17 +50,18 @@ void main() {
     float smoothness = clamp(fragSmoothness, 0.0, 1.0);
     vec2 texSize = max(vec2(textureSize(Sampler0, 0)), vec2(1.0));
     vec2 sharpTexCoord = (floor(texCoord * texSize) + 0.5) / texSize;
-    vec4 sharpColor = texture(Sampler0, sharpTexCoord);
-
-    vec4 photoColor = texture(Sampler0, texCoord);
-    vec2 footprint = fwidth(texCoord) * texSize;
-    if (max(footprint.x, footprint.y) > 1.0) {
-        vec2 offset = 0.25 / texSize;
-        photoColor = 0.25 * (
-                texture(Sampler0, texCoord + vec2(-offset.x, -offset.y)) +
-                texture(Sampler0, texCoord + vec2( offset.x, -offset.y)) +
-                texture(Sampler0, texCoord + vec2(-offset.x,  offset.y)) +
-                texture(Sampler0, texCoord + vec2( offset.x,  offset.y)));
+    vec4 sharpColor = textureLod(Sampler0, sharpTexCoord, 0.0);
+    vec4 photoColor = textureGrad(Sampler0, texCoord, dx, dy);
+    float footprint = max(length(dx * texSize), length(dy * texSize));
+    if (smoothness > 0.0 && footprint > 1.0) {
+        vec4 sum = vec4(0.0);
+        for (int i = 0; i < 4; ++i) {
+            vec2 tap = vec2(i % 2, i / 2) * 0.5 - 0.25;
+            vec4 c = textureGrad(Sampler0, texCoord + tap.x * dx + tap.y * dy, dx * 0.5, dy * 0.5);
+            sum += vec4(c.rgb * c.a, c.a);
+        }
+        vec4 resolved = vec4(sum.rgb / max(sum.a, 0.00001), sum.a * 0.25);
+        photoColor = mix(photoColor, resolved, smoothstep(1.0, 2.0, footprint));
     }
 
     vec4 texColor = mix(sharpColor, photoColor, smoothness);

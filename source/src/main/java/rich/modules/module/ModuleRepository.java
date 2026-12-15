@@ -26,13 +26,11 @@ public class ModuleRepository {
         builder()
                 .add(new Hud())
                 .add(new Aura())
-                .add(new Criticals())
                 .add(new HitEffect())
                 .add(new Esp())
                 .add(new BlockESP())
                 .add(new BedESP())
                 .add(new AutoTool())
-                .add(new RegionExploit())
                 .add(new WorldParticles())
                 .add(new Arrows())
                 .add(new Particles())
@@ -65,7 +63,6 @@ public class ModuleRepository {
                 .add(new AutoLeave())
                 .add(new Strafe())
                 .add(new Strafe45())
-                .add(new AutoDuel())
                 .add(new NoWeb())
                 .add(new AutoTpAccept())
                 .add(new Spider())
@@ -79,8 +76,6 @@ public class ModuleRepository {
                 .add(new NoDelay())
                 .add(new ServerRPSpoofer())
                 .add(new SeeInvisible())
-                .add(new AutoPilot())
-                .add(new NoFallDamage())
                 .add(new NoRender())
                 .add(new Instant180())
                 .add(new ShiftTap())
@@ -117,8 +112,7 @@ public class ModuleRepository {
                 .add(new HotbarSeller())
                 .add(new HotbarSorter())
                 .add(new FunnyGameMoneyFarm())
-                .add(new AutoBuy())
-                .add(new BSOD())
+                .add(new AutoPay())
                 .hidden(new AutoParser());
     }
 
@@ -136,6 +130,7 @@ public class ModuleRepository {
             hiddenModules.add(module);
             module.setState(true);
         } else {
+            module.settings(module.getHideFromKeybinds());
             moduleStructures.add(module);
         }
     }

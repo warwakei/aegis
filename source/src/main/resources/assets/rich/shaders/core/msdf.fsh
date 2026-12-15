@@ -15,33 +15,44 @@ float median(float r, float g, float b) {
     return max(min(r, g), min(max(r, g), b));
 }
 
-// converts the stored median distance into pixels for resolution independence
-float screenPxRange() {
-    vec2 unitRange = vec2(pxRange) / atlasSize;
-    vec2 screenTexSize = vec2(1.0) / fwidth(texCoord);
-    return max(0.5 * dot(unitRange, screenTexSize), 1.0);
+// Integrate four subpixel samples. Resolve the median before averaging so
+// independent MSDF edge channels do not bleed into each other at corners.
+float distanceAt(vec2 uv, float scale) {
+    vec3 rgb = texture(Sampler0, uv).rgb;
+    return (median(rgb.r, rgb.g, rgb.b) - 0.5) * scale;
+}
+
+float coverage(vec4 distances) {
+    return dot(clamp(distances / 0.68 + 0.5, 0.0, 1.0), vec4(0.25));
 }
 
 void main() {
-    vec3 msd = texture(Sampler0, texCoord).rgb;
-    float sd = median(msd.r, msd.g, msd.b);
-
-    float screenPxDist = screenPxRange() * (sd - 0.5);
-    float opacity = clamp(screenPxDist + 0.5, 0.0, 1.0);
-
+    vec2 dx = dFdx(texCoord);
+    vec2 dy = dFdy(texCoord);
+    float footprint = max(length(dx * atlasSize), length(dy * atlasSize));
+    float scale = max(pxRange / max(footprint, 0.0001), 0.68);
+    vec2 a = 0.375 * dx + 0.125 * dy;
+    vec2 b = 0.125 * dx - 0.375 * dy;
+    vec4 distances = vec4(distanceAt(texCoord + a, scale), distanceAt(texCoord - a, scale),
+                          distanceAt(texCoord + b, scale), distanceAt(texCoord - b, scale));
+    // Tiny and rotated glyphs benefit from a second rotated sample pattern.
+    vec4 other = distances;
+    if (footprint > 2.0) {
+        vec2 c = 0.375 * dx - 0.125 * dy;
+        vec2 d = 0.125 * dx + 0.375 * dy;
+        other = vec4(distanceAt(texCoord+c, scale), distanceAt(texCoord-c, scale),
+                     distanceAt(texCoord+d, scale), distanceAt(texCoord-d, scale));
+    }
+    float blend = 0.5 * smoothstep(2.0, 3.5, footprint);
+    float fill = mix(coverage(distances), coverage(other), blend);
+    float alpha = fill * charColor.a;
+    vec3 color = charColor.rgb;
     if (outlineWidth > 0.0) {
-        float outlineDist = screenPxDist + outlineWidth;
-        float outlineOpacity = clamp(outlineDist + 0.5, 0.0, 1.0);
-
-        vec4 fill = vec4(charColor.rgb, charColor.a * opacity);
-        vec4 outline = vec4(outColor.rgb, outColor.a * max(0.0, outlineOpacity - opacity));
-
-        fragColor = fill + outline * (1.0 - fill.a);
-    } else {
-        fragColor = vec4(charColor.rgb, charColor.a * opacity);
+        float outer = mix(coverage(distances + outlineWidth), coverage(other + outlineWidth), blend);
+        float border = max(0.0, outer - fill) * outColor.a;
+        color = (color * alpha + outColor.rgb * border) / max(alpha + border, 0.0001);
+        alpha += border;
     }
-
-    if (fragColor.a < 0.004) {
-        discard;
-    }
+    if (alpha < 0.004) discard;
+    fragColor = vec4(color, alpha);
 }

@@ -53,7 +53,7 @@ void main() {
 
     float dist = roundedBoxSDF(center, halfSize, currentRadii);
 
-    float pixelWidth = fwidth(dist);
+    float pixelWidth = 0.72 * length(vec2(dFdx(dist), dFdy(dist)));
     float smoothing = max(pixelWidth, 0.5 / guiScale);
     float alpha = 1.0 - smoothstep(-smoothing, smoothing, dist);
 
@@ -72,7 +72,7 @@ void main() {
     float d = abs(travel - 0.5);
     d = min(d, 1.0 - d);
 
-    float bandWidth = 0.115;
+    float bandWidth = max(0.115, 2.0 / max(1.0, min(rectSize.x, rectSize.y)));
     float primaryBand = exp(-pow(d / bandWidth, 2.0));
     float secondaryBand = exp(-pow(abs(d - 0.105) / (bandWidth * 1.30), 2.0)) * 0.65;
     float tertiaryBand = exp(-pow(abs(d - 0.21) / (bandWidth * 1.70), 2.0)) * 0.40;
@@ -89,7 +89,7 @@ void main() {
     float n = texture(NoiseSampler, uv * 12.0 + timeSeconds * 0.10).r;
     float g = (n - 0.5) * grain;
 
-    float scan = sin((uv.y + t * 0.85) * 160.0) * 0.008;
+    float scan = sin((uv.y + t * 0.85) * 160.0) * 0.008 * smoothstep(28.0, 60.0, rectSize.y * guiScale);
     float shimmer = 0.5 + 0.5 * sin((uv.x * 19.0 + uv.y * 26.0 + t * 9.0) * 3.14159);
 
     float sheen = band * intensity * (0.85 + shimmer * 0.25);
@@ -99,9 +99,8 @@ void main() {
     col += g * 0.70;
 
     // thin holographic edge so rectangles do not look pasted on
-    float edgeGlow = smoothstep(1.5, 0.0, min(min(pixelCoord.x, pixelCoord.y),
-                                             min(rectSize.x - pixelCoord.x, rectSize.y - pixelCoord.y)));
+    float edgeGlow = 1.0 - smoothstep(0.0, 1.5, -dist);
     col += edgeGlow * iri * 0.10 * intensity;
 
-    fragColor = vec4(col * tint.rgb, alpha * tint.a * sheen);
+    fragColor = vec4(col * tint.rgb, alpha * tint.a * clamp(sheen, 0.0, 1.0));
 }

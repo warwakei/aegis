@@ -95,6 +95,11 @@ public class TexturePipeline {
     public void drawTexture(Identifier textureId, float x, float y, float width, float height,
                             float u0, float v0, float u1, float v1,
                             int[] colors, float[] radii, float smoothness, float rotation) {
+        var pose = rich.util.render.UiPose.current();
+        if (pose != rich.util.render.UiPose.IDENTITY) {
+            x = pose.x(x); y = pose.y(y); width *= pose.scale(); height *= pose.scale();
+            colors = pose.colors(colors); radii = pose.sizes(radii);
+        }
 
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.getFramebuffer() == null) {
@@ -243,7 +248,8 @@ public class TexturePipeline {
             renderPass.setUniform("TextureData", uniformBuffer);
             renderPass.bindTexture("Sampler0", textureView, sampler);
 
-            renderPass.draw(0, 6);
+            boolean timed = rich.util.render.FrameProfiler.startDraw("Texture");
+            try { renderPass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
     }
 

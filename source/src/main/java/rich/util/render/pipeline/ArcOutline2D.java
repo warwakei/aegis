@@ -53,6 +53,12 @@ public class ArcOutline2D {
 
     public static void draw(Matrix4f matrix, float x, float y, float size, float arcThickness, float degree,
                             float rotation, float outlineThickness, int fillColor, int outlineColor, float z) {
+        var pose = rich.util.render.UiPose.current();
+        if (pose != rich.util.render.UiPose.IDENTITY) {
+            x = pose.x(x); y = pose.y(y); size *= pose.scale();
+            arcThickness *= pose.scale(); outlineThickness *= pose.scale();
+            fillColor = pose.color(fillColor); outlineColor = pose.color(outlineColor);
+        }
         if (pipeline == null)
             init();
         if (pipeline == null || uniformBuffer == null)
@@ -101,7 +107,8 @@ public class ArcOutline2D {
                 OptionalDouble.of(1.0))) {
             pass.setPipeline(pipeline);
             pass.setUniform("Uniforms", uniformBuffer);
-            pass.draw(0, 6);
+            boolean timed = rich.util.render.FrameProfiler.startDraw("ArcOutline2D");
+            try { pass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
     }
 

@@ -9,6 +9,8 @@ import rich.util.tps.TPSCalculate;
 import java.awt.*;
 
 public class WatermarkTps extends AbstractHudElement {
+    private float tpsNumberWidth = Float.NaN;
+
 
     private String lastTps = "";
     private String oldTps = "";
@@ -54,7 +56,7 @@ public class WatermarkTps extends AbstractHudElement {
 
         float tpsAnimation = Math.min(1.0f, (currentTime - tpsAnimationStart) / (float) ANIMATION_DURATION);
 
-        float tpsNumberWidth = Fonts.BOLD.getWidth(tpsNumber, 6);
+        tpsNumberWidth = HudStyle.follow(tpsNumberWidth,Fonts.BOLD.getWidth(tpsNumber, 6));
         float tpsTextWidth = Fonts.BOLD.getWidth(tpsText, 6);
 
         float boxWidth = 10 + 12 + 8 + tpsNumberWidth + 2 + tpsTextWidth + 10;
@@ -79,7 +81,7 @@ public class WatermarkTps extends AbstractHudElement {
     }
 
     private void drawAnimatedTextPerChar(String newText, String oldText, float x, float y, float size, float progress) {
-        if (oldText.isEmpty() || progress >= 1.0f) {
+        if (oldText.isEmpty() || progress >= 1.0f || HudStyle.reduced()) {
             Fonts.BOLD.draw(newText, x, y, size, new Color(255, 255, 255, 255).getRGB());
             return;
         }

@@ -28,6 +28,7 @@ public class Notifications extends AbstractHudElement {
     private static final float NOTIFICATION_HEIGHT = 18f;
     private static final float NOTIFICATION_GAP = 4f;
 
+    private long previousFrame;
     private boolean positionInitialized = false;
 
     public Notifications() {
@@ -99,6 +100,7 @@ public class Notifications extends AbstractHudElement {
     }
 
     public void addNotification(String text, long duration) {
+        if (DynamicIsland.alert(text, duration)) return;
         Animation anim = new OutBack().setMs(700).setValue(1);
         anim.setDirection(Direction.FORWARDS);
 
@@ -146,7 +148,9 @@ public class Notifications extends AbstractHudElement {
 
         float springStiffness = 180f;
         float damping = 12f;
-        float deltaTime = 0.016f;
+        long now = System.nanoTime();
+        float deltaTime = Math.min(.035f, (now-previousFrame)*1e-9f*HudStyle.speed());
+        previousFrame = now;
 
         for (Notification notification : list) {
             float diff = notification.targetY - notification.currentY;
@@ -157,7 +161,7 @@ public class Notifications extends AbstractHudElement {
             notification.velocityY += acceleration * deltaTime;
             notification.currentY += notification.velocityY * deltaTime;
 
-            if (Math.abs(diff) < 0.01f && Math.abs(notification.velocityY) < 0.01f) {
+            if (HudStyle.reduced() || Math.abs(diff) < 0.01f && Math.abs(notification.velocityY) < 0.01f) {
                 notification.currentY = notification.targetY;
                 notification.velocityY = 0;
             }
@@ -178,7 +182,7 @@ public class Notifications extends AbstractHudElement {
             maxWidth = Math.max(maxWidth, width);
 
             float startY = this.getY() + notification.currentY;
-            float startX = this.getX() + (120 - width) / 2;
+            float startX = this.getX() + (120 - width) / 2 + (HudStyle.animated()?6*(1-anim):0);
 
             int bgAlpha = clampAlpha(225 * anim * alphaFactor);
             int icAlpha = clampAlpha(155 * anim * alphaFactor);

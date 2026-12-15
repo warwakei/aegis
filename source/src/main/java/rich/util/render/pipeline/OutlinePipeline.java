@@ -81,6 +81,11 @@ public class OutlinePipeline {
 
     public void drawOutline(float x, float y, float width, float height,
                             int[] colors, float[] thicknesses, float[] radii) {
+        var pose = rich.util.render.UiPose.current();
+        if (pose != rich.util.render.UiPose.IDENTITY) {
+            x = pose.x(x); y = pose.y(y); width *= pose.scale(); height *= pose.scale();
+            colors = pose.colors(colors); radii = pose.sizes(radii); thicknesses = pose.sizes(thicknesses);
+        }
 
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.getFramebuffer() == null) return;
@@ -184,7 +189,8 @@ public class OutlinePipeline {
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
             renderPass.setUniform("OutlineData", uniformBuffer);
 
-            renderPass.draw(0, 6);
+            boolean timed = rich.util.render.FrameProfiler.startDraw("Outline");
+            try { renderPass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
     }
 

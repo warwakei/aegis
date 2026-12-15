@@ -31,7 +31,8 @@ void main() {
     vec2 p = (vUV - 0.5) * vSize;
 
     float rotRad = radians(uParams.w);
-    float degRad = radians(uParams.z) * 0.5;
+    if (uParams.z <= 0.0 || uParams.y <= 0.0) discard;
+    float degRad = radians(min(uParams.z, 360.0)) * 0.5;
 
     mat2 rotMat = mat2(cos(rotRad), -sin(rotRad), sin(rotRad), cos(rotRad));
     p = rotMat * p;
@@ -43,7 +44,7 @@ void main() {
     vec2 sc = vec2(sin(degRad), cos(degRad));
 
     float dist = sdArc(p, sc.x, sc.y, ra, rb);
-    float edge = fwidth(dist);
+    float edge = max(0.7 * length(vec2(dFdx(dist), dFdy(dist))), 0.0001);
 
     float arcAlpha = 1.0 - smoothstep(-edge, edge, dist);
 
@@ -51,20 +52,11 @@ void main() {
         discard;
     }
 
-    float innerDist = -dist - outlineThickness;
-    float innerEdge = fwidth(innerDist);
-    float fillAlpha = 1.0 - smoothstep(-innerEdge, innerEdge, innerDist);
-
-    // 0 at the rim, 1 deep inside: lets the rim stay the brightest part
-    float across = clamp(-dist / outlineThickness, 0.0, 1.0);
-    float rim = mix(1.18, 0.88, across);
-
-    vec4 fill = uFillColor * fillAlpha;
-    vec4 outline = uOutlineColor * (1.0 - fillAlpha);
-
-    vec4 finalColor = fill * rim + outline;
-
-    float dither = (hash12(floor(p * 2.0)) - 0.5) * (0.8 / 255.0);
-
-    fragColor = vec4(finalColor.rgb + dither, finalColor.a * arcAlpha);
+    float inner = 1.0 - smoothstep(-edge, edge, dist + outlineThickness);
+    float fill = inner * uFillColor.a;
+    float border = max(arcAlpha - inner, 0.0) * uOutlineColor.a;
+    float opacity = fill + border;
+    vec3 rgb = (uFillColor.rgb * fill + uOutlineColor.rgb * border) / max(opacity, 0.00001);
+    float dither = (hash12(floor(gl_FragCoord.xy)) - 0.5) / 255.0;
+    fragColor = vec4(clamp(rgb + dither, 0.0, 1.0), opacity);
 }

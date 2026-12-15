@@ -13,6 +13,7 @@ public class ModuleScrollHandler {
     private float lastSettingsPanelHeight = 0f;
     private float lastModuleListHeight = 0f;
     private long lastScrollUpdateTime = System.currentTimeMillis();
+    private long lastFadeUpdateTime = System.currentTimeMillis();
 
     private static final float SCROLL_SPEED = 12f;
     private static final float FADE_SPEED = 8f;
@@ -47,7 +48,8 @@ public class ModuleScrollHandler {
         lastModuleListHeight = moduleListHeight;
 
         long currentTime = System.currentTimeMillis();
-        float deltaTime = Math.min((currentTime - lastScrollUpdateTime) / 1000f, 0.1f);
+        float deltaTime = Math.min((currentTime - lastFadeUpdateTime) / 1000f, 0.1f);
+        lastFadeUpdateTime = currentTime;
 
         float maxModuleScroll = Math.max(0, moduleCount * (MODULE_ITEM_HEIGHT + 2) - moduleListHeight + 10);
         float maxSettingScroll = Math.max(0, totalSettingHeight - settingsPanelHeight + 45);

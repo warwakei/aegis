@@ -19,17 +19,11 @@ void main() {
 
     // depth is the cheap path: anything drawn closer than the scene is geometry
     float depthDiff = depthBefore - depthAfter;
-    bool isHand = depthDiff > 0.0001;
-
-    // fallback for pipelines that do not write usable depth
-    if (!isHand) {
-        vec4 before = texture(BeforeSampler, texCoord);
-        vec4 after = texture(AfterSampler, texCoord);
-        vec3 colorDiff = abs(after.rgb - before.rgb);
-        float maxColorDiff = max(max(colorDiff.r, colorDiff.g), colorDiff.b);
-        isHand = maxColorDiff > 0.01;
+    float result = smoothstep(0.00003, 0.00016, depthDiff);
+    if (result < 1.0) {
+        vec3 delta = abs(texture(AfterSampler, texCoord).rgb - texture(BeforeSampler, texCoord).rgb);
+        float peak = max(delta.r, max(delta.g, delta.b));
+        result = max(result, smoothstep(1.5 / 255.0, 5.0 / 255.0, peak));
     }
-
-    float result = isHand ? 1.0 : 0.0;
-    fragColor = vec4(result, result, result, 1.0);
+    fragColor = vec4(vec3(result), 1.0);
 }

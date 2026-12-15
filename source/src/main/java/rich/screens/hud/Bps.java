@@ -8,6 +8,9 @@ import rich.util.render.font.Fonts;
 import java.awt.*;
 
 public class Bps extends AbstractHudElement {
+    private final HudText digit = new HudText();
+    private float bpsValueWidth = Float.NaN;
+
 
     private double lastX = 0;
     private double lastZ = 0;
@@ -66,7 +69,7 @@ public class Bps extends AbstractHudElement {
         String bpsValue = String.format("%.2f", roundedDisplayBps);
         String bpsText = "b/s";
 
-        float bpsValueWidth = Fonts.BOLD.getWidth(bpsValue, 6);
+        bpsValueWidth = HudStyle.follow(bpsValueWidth,Fonts.BOLD.getWidth(bpsValue, 6));
         float bpsTextWidth = Fonts.BOLD.getWidth(bpsText, 6);
 
         float bpsWidth = 10 + 12 + 12 + bpsValueWidth + 2 + bpsTextWidth + 5;
@@ -85,7 +88,7 @@ public class Bps extends AbstractHudElement {
         Fonts.TEST.draw(">", bpsOffsetX, textY + 1.5f, 8, new Color(155, 155, 155, iconAlpha).getRGB());
         bpsOffsetX += 10;
 
-        Fonts.BOLD.draw(bpsValue, bpsOffsetX, textY + 3, 6, new Color(255, 255, 255, iconAlpha).getRGB());
+        digit.draw(Fonts.BOLD,bpsValue, bpsOffsetX, textY + 3, 6, new Color(255, 255, 255, iconAlpha).getRGB());
         bpsOffsetX += bpsValueWidth + 2;
 
         Fonts.BOLD.draw(bpsText, bpsOffsetX, textY + 3, 6, new Color(155, 155, 155, iconAlpha).getRGB());
