@@ -2,9 +2,9 @@
 
 **Name:** Aegis  
 **Codename:** Neo  
-**Version:** 0.6.3 Beta  
-**Tag:** v0.6.3  
-**Full name:** Aegis Neo 063
+**Main branch version:** 0.6.5  
+**Published builds:** [GitHub Releases](https://github.com/warwakei/aegis/releases)  
+**0.6.5 guide:** [HUD and Windows Media (Russian)](source/SHOWCASE.md)
 
 ## Minecraft Info
 
