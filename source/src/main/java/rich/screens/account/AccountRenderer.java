@@ -2,7 +2,7 @@ package rich.screens.account;
 
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
-import rich.util.ColorUtil;
+import rich.screens.menu.PrismMenu;
 import rich.util.render.Render2D;
 import rich.util.render.font.Fonts;
 import rich.util.render.shader.Scissor;
@@ -10,6 +10,7 @@ import rich.util.render.shader.Scissor;
 import java.util.List;
 
 public class AccountRenderer {
+    private final PrismAccounts prism = new PrismAccounts(this);
 
     private static final float BLUR_RADIUS = 15f;
     private static final float OUTLINE_THICKNESS = 0.5f;
@@ -17,6 +18,10 @@ public class AccountRenderer {
     public void renderLeftPanelTop(float x, float y, float width, float height, float contentAlpha,
                                    String nicknameText, boolean nicknameFieldFocused,
                                    float scaledMouseX, float scaledMouseY, long currentTime) {
+        if (PrismMenu.active()) {
+            prism.editor(x, y, width, height, contentAlpha, nicknameText, nicknameFieldFocused, scaledMouseX, scaledMouseY, currentTime);
+            return;
+        }
 
         int bgAlpha = (int) (contentAlpha * 120);
         int headerAlpha = (int) (contentAlpha * 150);
@@ -156,6 +161,10 @@ public class AccountRenderer {
 
     public void renderLeftPanelBottom(float x, float y, float width, float height, float contentAlpha,
                                       String activeAccountName, String activeAccountDate, Identifier activeAccountSkin) {
+        if (PrismMenu.active()) {
+            prism.session(x, y, width, height, contentAlpha, activeAccountName, activeAccountDate);
+            return;
+        }
 
         int bgAlpha = (int) (contentAlpha * 120);
         int headerAlpha = (int) (contentAlpha * 150);
@@ -207,6 +216,10 @@ public class AccountRenderer {
     public void renderRightPanel(float x, float y, float width, float height, float contentAlpha,
                                  List<AccountEntry> accounts, float scrollOffset,
                                  float scaledMouseX, float scaledMouseY, float scale, int guiScale) {
+        if (PrismMenu.active()) {
+            prism.profiles(x, y, width, height, contentAlpha, accounts, scrollOffset, scaledMouseX, scaledMouseY, scale, guiScale);
+            return;
+        }
 
         int bgAlpha = (int) (contentAlpha * 120);
         int headerAlpha = (int) (contentAlpha * 150);

@@ -5,6 +5,13 @@ import rich.modules.module.setting.implement.*;
 import java.util.function.Supplier;
 
 public final class GlassAppearance {
+    private final boolean hud;
+    public GlassAppearance() { this(false); }
+    public GlassAppearance(boolean hud) { this.hud = hud; }
+    public boolean rtEnabled() {
+        return (hud ? rich.command.SetOptions.rtHud : rich.command.SetOptions.rtGui) && shaderMode() > 0;
+    }
+
     public final SelectSetting material = new SelectSetting("Transparency", "").value("New LG", "Old LG", "Tint only");
     public final SliderSettings radius = slider("Rounding", 0f, 12f, 6);
     public final SliderSettings outline = slider("Outline Width", 0f, 2f, 0.72f);

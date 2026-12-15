@@ -92,6 +92,7 @@ public final class CategoryWindow {
     public boolean collapsed;
     public float scroll;
     private float visibleHeight;
+    float bridgeHeight() { return HEADER + visibleHeight; }
     private float contentHeight;
 
     public CategoryWindow(ModuleCategory category, float x, float y) {

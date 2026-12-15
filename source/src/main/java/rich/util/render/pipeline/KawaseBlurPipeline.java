@@ -214,7 +214,11 @@ public class KawaseBlurPipeline {
         }
     }
 
+    private GpuTextureView frostLevel;
+    public GpuTextureView frostLevel() { return frostLevel; }
+
     public GpuTextureView blur(GpuTexture sourceTexture, GpuTextureView sourceView, int width, int height, int iterations, float offset) {
+        frostLevel=null;
         if (sourceTexture == null || sourceView == null) return null;
         if (rich.util.render.shader.PipelineWarmup.failed(DOWN_PIPELINE_ID)
                 || rich.util.render.shader.PipelineWarmup.failed(UP_PIPELINE_ID)) return sourceView;
@@ -329,6 +333,7 @@ public class KawaseBlurPipeline {
             try { renderPass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
 
+        frostLevel=downTextureViews[iterations-1];
         return finalTextureView;
     }
 

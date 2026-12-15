@@ -76,6 +76,14 @@ public final class DropdownAppearance extends ModuleStructure {
     int dim() { return opacity(ink(), 0.75f); }
     int veil() { return ready ? rendered[6] : palette.custom() ? backdrop.getColor() : opacity(panelColor(), 0.31f); }
 
+    public static int menuAccent() {
+        return INSTANCE.palette.custom() ? INSTANCE.accent.getColor() : INSTANCE.palette.theme().accent();
+    }
+
+    public static int menuSecondary() {
+        return INSTANCE.palette.custom() ? INSTANCE.header.getColor() : INSTANCE.palette.theme().secondary();
+    }
+
     public static boolean theme(String value) {
         return rich.command.SetOptions.theme(INSTANCE.palette, value);
     }

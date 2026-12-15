@@ -2,6 +2,7 @@ package rich.util.sounds;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import javax.sound.sampled.AudioFormat;
 
 /** Single producer (OpenAL) and single FFT worker. Input is never consumed or mutated. */
@@ -15,8 +16,16 @@ public final class SpectrumAnalyzer {
     private volatile long written;
 
     public SpectrumAnalyzer(int rate) {
+        this(rate, false);
+    }
+
+    static SpectrumAnalyzer live(int rate) {
+        return new SpectrumAnalyzer(rate, true);
+    }
+
+    private SpectrumAnalyzer(int rate, boolean live) {
         this.rate = Math.clamp(rate, 8000, 192000);
-        ring = new float[this.rate * 7];
+        ring = new float[live ? N : this.rate * 7];
         for (int i = 0; i < N; i++) window[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
     }
 
@@ -32,6 +41,19 @@ public final class SpectrumAnalyzer {
             ring[(int)(cursor++ % ring.length)] = sample;
         }
         written = cursor;
+    }
+
+    /** WASAPI supplies stereo float PCM. Retain one FFT window per channel. */
+    float[] liveBands(FloatBuffer stereo, int frames, int channel) {
+        long cursor = written;
+        int skip = Math.max(0, frames - N);
+        cursor += skip;
+        for (int i = skip; i < frames; i++) {
+            float value = stereo.get(2 * i + channel);
+            ring[(int)(cursor++ % ring.length)] = Float.isFinite(value) ? value : 0;
+        }
+        written = cursor;
+        return bands(cursor - N / 2);
     }
 
     public long frames() { return written; }

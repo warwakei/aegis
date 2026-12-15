@@ -40,11 +40,14 @@ public class SetOptionsTest {
             SetOptions.start = " test  ";
             SetOptions.end = "  <= ";
             SetOptions.dropdown = true;
+            SetOptions.liveGlass = false;
             var saved = SetOptions.save();
             SetOptions.load(null);
             assertFalse(SetOptions.dropdown);
+            assertTrue(SetOptions.liveGlass);
             SetOptions.load(saved);
             assertTrue(SetOptions.dropdown);
+            assertFalse(SetOptions.liveGlass);
             assertEquals(" test  ", SetOptions.start);
             assertEquals("  <= ", SetOptions.end);
         } finally { SetOptions.load(before); }

@@ -60,12 +60,14 @@ abstract class LiveWidget extends AbstractHudElement {
         private MusicSession previous;
         Meter(int n) { values = new float[n]; }
         void update(MusicSession song, float gain, boolean reduced) {
+            update(song, gain, reduced, LiveMusic.levels(song));
+        }
+        void update(MusicSession song, float gain, boolean reduced, float[] bins) {
             long now = System.nanoTime();
             float dt = Math.min(.12f, (now-last)*1e-9f);
             last = now;
             if (previous != song) java.util.Arrays.fill(values,0);
             previous = song;
-            float[] bins = song != null && song.running() ? song.spectrum() : null;
             for (int i = 0; i < values.length; i++) {
                 float target = 0;
                 if (bins != null) {

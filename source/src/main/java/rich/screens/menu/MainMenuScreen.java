@@ -303,10 +303,34 @@ public class MainMenuScreen extends Screen {
         float scaledMouseY = toFixedCoord(mouseY);
         int fixedWidth = getFixedScaledWidth();
         int fixedHeight = getFixedScaledHeight();
+        boolean prism = PrismMenu.active();
+        var layout = PrismMenu.layout(fixedWidth,fixedHeight);
+        float pointerX = scaledMouseX, pointerY = scaledMouseY;
+        if (prism) {
+            scaledMouseX = (float)layout.localX(pointerX);
+            scaledMouseY = (float)layout.localY(pointerY);
+        }
         boolean canInteractMain = currentView == View.MAIN_MENU && transitionPhase == TransitionPhase.NONE && menuProgress > 0.8f;
         hoveredButton = canInteractMain ? getHoveredButton(scaledMouseX, scaledMouseY, fixedWidth, fixedHeight, menuProgress) : -1;
-        updateButtonAnimations(deltaTime);
+        if (prism) {
+            float follow = 1f-(float)Math.exp(-deltaTime*16);
+            for (int i=0;i<buttonHoverProgress.length;i++)
+                buttonHoverProgress[i] += ((hoveredButton == i ? 1f : 0f)-buttonHoverProgress[i])*follow;
+        } else updateButtonAnimations(deltaTime);
         Render2D.beginOverlay();
+        if (prism) {
+            try {
+                PrismMenu.begin(fixedWidth,fixedHeight,pointerX,pointerY,currentTime);
+                try (var ignored = layout.push()) {
+                    if (mainAlpha > .01f) PrismMenu.home(fixedWidth,fixedHeight,menuProgress,mainAlpha,
+                            unlockTextAlpha,unlockTextPulse,BUTTON_ICONS,buttonHoverProgress);
+                    if (altAlpha > .01f) {
+                        renderAltScreenContent(fixedWidth,fixedHeight,scaledMouseX,scaledMouseY,altAlpha,currentTime);
+                    }
+                }
+            } finally { Render2D.endOverlay(); }
+            return;
+        }
         drawBackground(currentZoom);
         if (mainAlpha > 0.01f) renderMainMenuContent(fixedWidth, fixedHeight, scaledMouseX, scaledMouseY, menuProgress, mainAlpha, unlockTextAlpha, currentTime);
         if (altAlpha > 0.01f) renderAltScreenContent(fixedWidth, fixedHeight, scaledMouseX, scaledMouseY, altAlpha, currentTime);
@@ -339,14 +363,19 @@ public class MainMenuScreen extends Screen {
         float startX = centerX - totalWidth / 2f;
         float startY = centerY - totalHeight / 2f;
         float accountPanelOffsetX = (1f - alpha) * -SLIDE_DISTANCE;
-        if (alpha > 0.01f) accountRenderer.renderLeftPanelTop(startX + accountPanelOffsetX, startY, LEFT_PANEL_WIDTH, LEFT_PANEL_TOP_HEIGHT, alpha, nicknameText, nicknameFieldFocused, mouseX - accountPanelOffsetX, mouseY, currentTime);
+        if (alpha > 0.01f) accountRenderer.renderLeftPanelTop(startX + accountPanelOffsetX, startY, LEFT_PANEL_WIDTH, LEFT_PANEL_TOP_HEIGHT, alpha, nicknameText, nicknameFieldFocused, PrismMenu.active() ? mouseX : mouseX - accountPanelOffsetX, mouseY, currentTime);
         float leftPanelBottomY = startY + LEFT_PANEL_TOP_HEIGHT + 5;
         float activeSessionOffsetY = (1f - alpha) * SLIDE_DISTANCE;
         if (alpha > 0.01f) accountRenderer.renderLeftPanelBottom(startX, leftPanelBottomY + activeSessionOffsetY, LEFT_PANEL_WIDTH, LEFT_PANEL_BOTTOM_HEIGHT, alpha, accountConfig.getActiveAccountName(), accountConfig.getActiveAccountDate(), accountConfig.getActiveAccountSkin());
         float rightPanelX = startX + LEFT_PANEL_WIDTH + 5;
         List<AccountEntry> sortedAccounts = accountConfig.getSortedAccounts();
+        if (PrismMenu.active()) {
+            float limit = scrollLimit(sortedAccounts.size());
+            scrollOffset = Math.clamp(scrollOffset,0,limit);
+            targetScrollOffset = Math.clamp(targetScrollOffset,0,limit);
+        }
         float accountsListOffsetX = (1f - alpha) * SLIDE_DISTANCE;
-        if (alpha > 0.01f) accountRenderer.renderRightPanel(rightPanelX + accountsListOffsetX, startY, RIGHT_PANEL_WIDTH, RIGHT_PANEL_HEIGHT, alpha, sortedAccounts, scrollOffset, mouseX - accountsListOffsetX, mouseY, 1f, 2);
+        if (alpha > 0.01f) accountRenderer.renderRightPanel(rightPanelX + accountsListOffsetX, startY, RIGHT_PANEL_WIDTH, RIGHT_PANEL_HEIGHT, alpha, sortedAccounts, scrollOffset, PrismMenu.active() ? mouseX : mouseX - accountsListOffsetX, mouseY, 1f, 2);
     }
 
     private void updateButtonAnimations(float deltaTime) {
@@ -506,8 +535,17 @@ public class MainMenuScreen extends Screen {
         if (!isUnlocked) { unlock(); return true; }
         float scaledMouseX = toFixedCoord(click.x());
         float scaledMouseY = toFixedCoord(click.y());
+        float progress = getMenuProgress(Util.getMeasuringTimeMs());
+        if (PrismMenu.active()) {
+            if (transitionPhase != TransitionPhase.NONE) return true;
+            progress = easeOutQuart(progress);
+            if (progress <= .8f) return true;
+            var layout = PrismMenu.layout(getFixedScaledWidth(),getFixedScaledHeight());
+            scaledMouseX = (float)layout.localX(scaledMouseX);
+            scaledMouseY = (float)layout.localY(scaledMouseY);
+        }
         if (currentView == View.MAIN_MENU) {
-            int hovered = getHoveredButton(scaledMouseX, scaledMouseY, getFixedScaledWidth(), getFixedScaledHeight(), getMenuProgress(Util.getMeasuringTimeMs()));
+            int hovered = getHoveredButton(scaledMouseX, scaledMouseY, getFixedScaledWidth(), getFixedScaledHeight(), progress);
             if (hovered >= 0) { handleButtonClick(hovered); return true; }
         } else if (currentView == View.ALT_SCREEN && transitionPhase == TransitionPhase.NONE) {
             return handleAltManagerClick(scaledMouseX, scaledMouseY);
@@ -587,6 +625,7 @@ public class MainMenuScreen extends Screen {
         float accountListY = startY + 28;
         float accountListWidth = RIGHT_PANEL_WIDTH - 10;
         float accountListHeight = RIGHT_PANEL_HEIGHT - 31;
+        if (PrismMenu.active() && (mouseY < accountListY || mouseY >= accountListY+accountListHeight)) return true;
 
         float cardWidth = (accountListWidth - 5) / 2f;
         float cardHeight = 40;
@@ -683,9 +722,18 @@ public class MainMenuScreen extends Screen {
         return super.charTyped(input);
     }
 
+    private static float scrollLimit(int count) {
+        return Math.max(0, ((count+1)/2)*45-5-(RIGHT_PANEL_HEIGHT-31));
+    }
+
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
         if (currentView == View.ALT_SCREEN) {
+            if (PrismMenu.active()) {
+                targetScrollOffset = Math.clamp(targetScrollOffset - (float)vertical*20,0,
+                        scrollLimit(accountConfig.getSortedAccounts().size()));
+                return true;
+            }
             targetScrollOffset = Math.max(-200f, Math.min(0f, targetScrollOffset - (float) (vertical * 20)));
             return true;
         }

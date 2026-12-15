@@ -8,7 +8,8 @@ import java.util.regex.Pattern;
 
 public final class SetOptions {
     private SetOptions() {}
-    public static volatile boolean dropdown;
+    public static volatile boolean dropdown, rtGui, rtHud;
+    public static volatile boolean liveGlass = true;
     public static volatile String start = "", end = "";
     private static final Pattern AFFIX = Pattern.compile(
             "(?is)^\\s*chat\\s+(prefix|starter|start|messageStart|suffix|ender|end|messageEnding)(?:\\s(.*))?$");
@@ -58,6 +59,9 @@ public final class SetOptions {
     public static JsonObject save() {
         JsonObject json = new JsonObject();
         json.addProperty("experimentalGui", dropdown);
+        json.addProperty("rtGui", rtGui);
+        json.addProperty("rtHud", rtHud);
+        json.addProperty("liveGlass", liveGlass);
         json.addProperty("chatStart", start);
         json.addProperty("chatEnd", end);
         return json;
@@ -65,6 +69,10 @@ public final class SetOptions {
 
     public static void load(JsonElement data) {
         JsonObject json = data != null && data.isJsonObject() ? data.getAsJsonObject() : new JsonObject();
+        rtGui = json.has("rtGui") && json.get("rtGui").getAsBoolean();
+        rtHud = json.has("rtHud") && json.get("rtHud").getAsBoolean();
+        liveGlass = !json.has("liveGlass") || json.get("liveGlass").getAsBoolean();
+        if (rtGui || rtHud) rich.util.render.RtGlass.probe(false);
         dropdown = json.has("experimentalGui") && json.get("experimentalGui").getAsBoolean();
         start = json.has("chatStart") ? json.get("chatStart").getAsString() : "";
         end = json.has("chatEnd") ? json.get("chatEnd").getAsString() : "";

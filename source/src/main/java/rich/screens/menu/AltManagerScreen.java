@@ -193,7 +193,11 @@ public class AltManagerScreen extends Screen {
 
         Render2D.beginOverlay();
 
-        drawBackground();
+        if (PrismMenu.active()) {
+            PrismMenu.begin(getFixedScaledWidth(), getFixedScaledHeight(), scaledMouseX, scaledMouseY, currentTime);
+        } else {
+            drawBackground();
+        }
 
         hoveredAccount = getHoveredAccount(scaledMouseX, scaledMouseY);
 
@@ -239,31 +243,35 @@ public class AltManagerScreen extends Screen {
         float slideOffset = (1f - slideProgress) * 50f;
         panelY += slideOffset;
 
-        // тень под панелью тут
-        float shadowSize = 18f;
-        Render2D.blur(panelX - shadowSize / 2, panelY - shadowSize / 2,
-                PANEL_WIDTH + shadowSize, PANEL_HEIGHT + shadowSize,
-                shadowSize, 12, withAlpha(0x000000, 50));
+        if (PrismMenu.active()) {
+            PrismMenu.panel(panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT, 12, Math.clamp(slideProgress, 0f, 1f));
+        } else {
+            // тень под панелью тут
+            float shadowSize = 18f;
+            Render2D.blur(panelX - shadowSize / 2, panelY - shadowSize / 2,
+                    PANEL_WIDTH + shadowSize, PANEL_HEIGHT + shadowSize,
+                    shadowSize, 12, withAlpha(0x000000, 50));
 
-        // фон панели рисуем тут
-        int bgTop = withAlpha(0x1e1e28, (int) (slideProgress * 255));
-        int bgBottom = withAlpha(0x14141c, (int) (slideProgress * 255));
-        Render2D.gradientRect(panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT,
-                new int[]{bgTop, bgTop, bgBottom, bgBottom}, 12);
+            // фон панели рисуем тут
+            int bgTop = withAlpha(0x1e1e28, (int) (slideProgress * 255));
+            int bgBottom = withAlpha(0x14141c, (int) (slideProgress * 255));
+            Render2D.gradientRect(panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT,
+                    new int[]{bgTop, bgTop, bgBottom, bgBottom}, 12);
 
-        // контур панели рисуем
-        int outlineAlpha = (int) (slideProgress * 180);
-        Render2D.outline(panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT, 0.5f, withAlpha(0x3A3A4A, outlineAlpha), 12);
+            // контур панели рисуем
+            int outlineAlpha = (int) (slideProgress * 180);
+            Render2D.outline(panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT, 0.5f, withAlpha(0x3A3A4A, outlineAlpha), 12);
+        }
 
         // заголовок панели тут
         float titleY = panelY + 12;
         float titleX = panelX + 15;
         int titleAlpha = (int) (slideProgress * 255);
-        Fonts.BOLD.draw("Alt Manager", titleX, titleY, 9, withAlpha(0xFFFFFF, titleAlpha));
+        (PrismMenu.active() ? Fonts.JOSEFIN : Fonts.BOLD).draw("Alt Manager", titleX, titleY, 9, withAlpha(0xFFFFFF, titleAlpha));
 
         // счётчик аккаунтов показываем
         float countX = panelX + PANEL_WIDTH - 60;
-        Fonts.REGULAR.draw(accounts.size() + " alts", countX, titleY, 6, withAlpha(0x8090a0, titleAlpha));
+        Fonts.REGULAR.draw(accounts.size() + " alts", countX, titleY, 6, withAlpha(PrismMenu.active() ? PrismMenu.accent() : 0x8090a0, titleAlpha));
 
         // линия разделитель тут
         Render2D.rect(panelX + 10, titleY + 14, PANEL_WIDTH - 20, 0.5f,
@@ -309,6 +317,14 @@ public class AltManagerScreen extends Screen {
 
     private void renderAddButton(float x, float y, float width, float height, float slideProgress, long currentTime) {
         int alpha = (int) (slideProgress * 200);
+        if (PrismMenu.active()) {
+            int accent = PrismMenu.accent();
+            Render2D.rect(x, y, width, height, withAlpha(accent, (int) (alpha * (addButtonHovered ? 1f : .65f))), 6);
+            Render2D.outline(x, y, width, height, .6f, withAlpha(accent, alpha), 6);
+            Render2D.rect(x+5, y+height*.5f-.7f, width-10, 1.4f, withAlpha(0x080C20, alpha), .7f);
+            Render2D.rect(x+width*.5f-.7f, y+5, 1.4f, height-10, withAlpha(0x080C20, alpha), .7f);
+            return;
+        }
 
         if (addButtonHovered) {
             Render2D.rect(x, y, width, height, withAlpha(0x3A4050, alpha), 4);
@@ -329,7 +345,9 @@ public class AltManagerScreen extends Screen {
         // фон рисуем тут
         int bgAlpha = (int) (progress * (isHovered ? 55 : isSelected ? 40 : 25));
         int bgColor;
-        if (isSelected) {
+        if (PrismMenu.active()) {
+            bgColor = withAlpha(isSelected ? 0x74F4CC : PrismMenu.accent(), bgAlpha);
+        } else if (isSelected) {
             bgColor = withAlpha(0x3A4060, bgAlpha);
         } else if (isHovered) {
             bgColor = withAlpha(0x303545, bgAlpha);
@@ -341,7 +359,8 @@ public class AltManagerScreen extends Screen {
         // свечение при ховере выборе
         if ((isHovered || isSelected) && progress > 0.5f) {
             float glowAlpha = (progress - 0.5f) * 2f;
-            int glowColor = isSelected ? withAlpha(0x60a060, (int) (glowAlpha * 150)) : withAlpha(0x5060a0, (int) (glowAlpha * 150));
+            int glowTint = PrismMenu.active() ? (isSelected ? 0x74F4CC : PrismMenu.accent()) : (isSelected ? 0x60a060 : 0x5060a0);
+            int glowColor = withAlpha(glowTint, (int) (glowAlpha * 150));
             Render2D.outline(finalX, finalY, width, height, 0.5f, glowColor, 6);
 
             // блюр свечения тут
@@ -405,27 +424,31 @@ public class AltManagerScreen extends Screen {
         float slideOffset = (1f - progress) * 30f;
         dialogY += slideOffset;
 
-        // тень под панелью тут
-        float shadowSize = 15f;
-        Render2D.blur(dialogX - shadowSize / 2, dialogY - shadowSize / 2,
-                ADD_DIALOG_WIDTH + shadowSize, ADD_DIALOG_HEIGHT + shadowSize,
-                shadowSize, 10, withAlpha(0x000000, 60));
-
-        // фон рисуем тут
         int bgAlpha = (int) (progress * 255);
-        int bgTop = withAlpha(0x1e1e28, bgAlpha);
-        int bgBottom = withAlpha(0x14141c, bgAlpha);
-        Render2D.gradientRect(dialogX, dialogY, ADD_DIALOG_WIDTH, ADD_DIALOG_HEIGHT,
-                new int[]{bgTop, bgTop, bgBottom, bgBottom}, 10);
+        if (PrismMenu.active()) {
+            PrismMenu.panel(dialogX, dialogY, ADD_DIALOG_WIDTH, ADD_DIALOG_HEIGHT, 10, Math.clamp(progress, 0f, 1f));
+        } else {
+            // тень под панелью тут
+            float shadowSize = 15f;
+            Render2D.blur(dialogX - shadowSize / 2, dialogY - shadowSize / 2,
+                    ADD_DIALOG_WIDTH + shadowSize, ADD_DIALOG_HEIGHT + shadowSize,
+                    shadowSize, 10, withAlpha(0x000000, 60));
 
-        // контур панели рисуем
-        int outlineAlpha = (int) (progress * 200);
-        Render2D.outline(dialogX, dialogY, ADD_DIALOG_WIDTH, ADD_DIALOG_HEIGHT, 0.5f, withAlpha(0x3A3A4A, outlineAlpha), 10);
+            // фон рисуем тут
+            int bgTop = withAlpha(0x1e1e28, bgAlpha);
+            int bgBottom = withAlpha(0x14141c, bgAlpha);
+            Render2D.gradientRect(dialogX, dialogY, ADD_DIALOG_WIDTH, ADD_DIALOG_HEIGHT,
+                    new int[]{bgTop, bgTop, bgBottom, bgBottom}, 10);
+
+            // контур панели рисуем
+            int outlineAlpha = (int) (progress * 200);
+            Render2D.outline(dialogX, dialogY, ADD_DIALOG_WIDTH, ADD_DIALOG_HEIGHT, 0.5f, withAlpha(0x3A3A4A, outlineAlpha), 10);
+        }
 
         // заголовок панели тут
         float titleY = dialogY + 12;
         float titleX = dialogX + 15;
-        Fonts.BOLD.draw("Add Account", titleX, titleY, 9, withAlpha(0xFFFFFF, bgAlpha));
+        (PrismMenu.active() ? Fonts.JOSEFIN : Fonts.BOLD).draw("Add Account", titleX, titleY, 9, withAlpha(0xFFFFFF, bgAlpha));
 
         // линия разделитель тут
         Render2D.rect(dialogX + 10, titleY + 14, ADD_DIALOG_WIDTH - 20, 0.5f,

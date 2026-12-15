@@ -29,7 +29,38 @@ public final class DropdownScreen extends Screen {
     private final UiMotion.Label matchLabel = new UiMotion.Label(), queryLabel = new UiMotion.Label();
     private final List<CategoryWindow> order = new ArrayList<>();
     private boolean controlHeld;
+    private float bridgeVisibility;
 
+    private CategoryWindow bridgeSource;
+
+    private void bridges(rich.util.render.pipeline.BlurPipeline glass) {
+        if (glass==null || !LOOK.glass.rtEnabled() || rich.util.render.RtGlass.profile()==null) {
+            bridgeVisibility=0;
+            bridgeSource=null;
+            return;
+        }
+        if (dragging!=null) bridgeSource=dragging;
+        bridgeVisibility=UiMotion.follow(bridgeVisibility,dragging==null?0:1,blend);
+        if(bridgeSource==null || bridgeVisibility<.01f) return;
+        for(var other:windows) {
+            if(other==bridgeSource) continue;
+            for(int axis=0;axis<2;axis++) {
+                boolean v=axis==1;
+                CategoryWindow a=bridgeSource,b=other;
+                if(v?a.y>b.y:a.x>b.x){a=other;b=bridgeSource;}
+                float start=v?a.y+a.bridgeHeight():a.x+a.width();
+                float gap=(v?b.y:b.x)-start;
+                if(gap<=0 || gap>=30) continue;
+                float lo=v?Math.max(a.x,b.x):Math.max(a.y,b.y);
+                float hi=v?Math.min(a.x+a.width(),b.x+b.width()):Math.min(a.y+a.bridgeHeight(),b.y+b.bridgeHeight());
+                if(hi-lo<14) continue;
+                float length=Math.min(40,(hi-lo)*.72f), cross=(hi+lo-length)*.5f;
+                float alpha=bridgeVisibility*entrance*LOOK.glass.opacity.getValue()*(1-gap/30);
+                glass.drawBackdropGlass(v?cross:start,v?start:cross,v?length:gap,v?gap:length,
+                        v?-2:-1,1,LOOK.panelColor(),alpha,LOOK.glass);
+            }
+        }
+    }
 
     private void filter(String value) {
         query = value.codePointCount(0, value.length()) > 64
@@ -160,6 +191,7 @@ public final class DropdownScreen extends Screen {
             }
         }
         int contentBottom = vh - Math.round(19*searchOpen);
+        bridges(captured?glass:null);
         for (CategoryWindow window : windows) {
             float delay = .024f*order.indexOf(window);
             float local = Math.clamp((entrance-delay)/(1-delay),0,1);

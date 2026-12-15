@@ -12,6 +12,8 @@ import rich.util.render.pipeline.*;
 public class RenderCore {
 
     private final RectPipeline rectPipeline;
+    private final PrismSkyPipeline sky = new PrismSkyPipeline();
+    public PrismSkyPipeline sky() { return sky; }
     private final SignalPipeline signal = new SignalPipeline();
     public SignalPipeline signal() { return signal; }
     private final OutlinePipeline outlinePipeline;
@@ -170,6 +172,7 @@ public class RenderCore {
     public void close() {
         warmup.clear();
         preparation.shutdownNow();
+        sky.close();
         signal.close();
         rectPipeline.close();
         outlinePipeline.close();

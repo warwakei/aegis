@@ -1,7 +1,6 @@
 package rich.screens.hud;
 
 import net.minecraft.client.gui.DrawContext;
-import rich.command.impl.VibeCommand;
 import rich.modules.impl.render.Hud;
 import rich.util.render.font.Fonts;
 import rich.util.sounds.MusicSession;
@@ -21,14 +20,17 @@ public final class AudioVisualizer extends LiveWidget {
 
     @Override public boolean visible() {
         if (y < 0) y = Math.max(0,viewHeight()-83);
-        return VibeCommand.session() != null || isChat(mc.currentScreen);
+        Hud hud = Hud.getInstance();
+        return LiveMusic.current(hud) != null || LiveMusic.showMix(hud,null) || isChat(mc.currentScreen);
     }
 
     @Override public void drawDraggable(DrawContext context, int alpha) {
         var bold = new LiveFont(context,Fonts.BOLD);
         Hud hud = Hud.getInstance();
-        MusicSession song = VibeCommand.session();
-        if (!visible()) song = lastSong;
+        MusicSession song = LiveMusic.current(hud);
+        boolean mix = LiveMusic.showMix(hud,song);
+        if (mix) song = lastSong = null;
+        else if (song == null && !isChat(mc.currentScreen)) song = lastSong;
         else lastSong = song;
         width = 145;
         height = 52;
@@ -36,11 +38,12 @@ public final class AudioVisualizer extends LiveWidget {
         float a = alpha/255f;
         HudStyle.panel(x,y,width,height,8,a);
         int color = tint.step(accent(hud,song),HudStyle.blend());
-        String title = song == null ? "Visualizer" : song.title;
-        String time = song == null ? "IDLE" : song.paused ? "PAUSED" : clock(song.seconds());
+        String title = mix ? "Windows output" : song == null ? "Visualizer" : song.title;
+        String time = mix ? "MIX" : song == null ? "IDLE" : song.paused ? "PAUSED" : clock(LiveMusic.seconds(song,System.nanoTime()));
         nameLabel.draw(bold,fit(bold,title,width-47,6.6f),x+8,y+6,6.6f,fade(0xFFF9F9FF,a));
         timeLabel.right(time,x+width-8,y+6,6,fade(color,a));
-        meter.update(song,hud.sensitivity.getValue(),hud.reducedMotion.isValue());
+        meter.update(song,hud.sensitivity.getValue(),hud.reducedMotion.isValue(),
+                mix ? rich.util.sounds.SystemSpectrum.current() : LiveMusic.levels(song));
         int mode = switch (hud.spectrum.getSelected()) {
             case "Curve" -> 2;
             case "Mirror" -> 1;

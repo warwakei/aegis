@@ -4,6 +4,7 @@ import net.minecraft.util.Formatting;
 import org.lwjgl.glfw.GLFW;
 import rich.Initialization;
 import rich.command.Command;
+import rich.util.render.RtGlass;
 import rich.command.CommandManager;
 import rich.command.SetOptions;
 import rich.modules.impl.render.Hud;
@@ -30,7 +31,8 @@ public final class SetCommand extends Command {
 
     private void usage() {
         String cmd = CommandManager.getInstance().getPrefix() + "set ";
-        logDirect(cmd + "variant <gui|hud|interface> <065e|065d|etheme название>");
+        logDirect(cmd + "variant <gui|hud|interface> <065e|" + (RtGlass.available() ? "065e_rt|" : "") + "065d|etheme название>");
+        if (SetOptions.rtGui || SetOptions.rtHud) logDirect(cmd + "rt <status|live|profile>");
         logDirect(cmd + "function <модуль> <on|off> · notify <ник> · cp <символ>");
         logDirect(cmd + "chat <prefix|suffix> [текст] · chat <ignore|unignore> <ник>");
     }
@@ -58,6 +60,18 @@ public final class SetCommand extends Command {
         var manager = CommandManager.getInstance();
         switch (a[0].toLowerCase(Locale.ROOT)) {
             case "variant" -> variant(a);
+            case "rt" -> {
+                if (a.length == 1 || a.length == 2 && a[1].equalsIgnoreCase("status")) {
+                    var live = Initialization.getInstance().getManager().getRenderCore().getBlurPipeline().live;
+                    logDirect(live.status());
+                    String last = live.lastGui();
+                    if (!last.isEmpty()) logDirect(last);
+                } else if (a.length == 2 && (a[1].equalsIgnoreCase("profile") || a[1].equalsIgnoreCase("live"))) {
+                    SetOptions.liveGlass = a[1].equalsIgnoreCase("live");
+                    logDirect("065e_rt · " + (SetOptions.liveGlass ? "DXR Live" : "DXR Profile")
+                            + (SetOptions.rtGui || SetOptions.rtHud ? "" : " (пресет выключен)"));
+                } else usage();
+            }
             case "function" -> function(a);
             case "chat" -> ignore(a);
             case "notify", "notifier", "notif", "scream", "joinnotifierservice" ->
@@ -101,7 +115,10 @@ public final class SetCommand extends Command {
         }
     }
 
+    private long variantRequest;
+
     private void variant(String[] a) {
+        long request = ++variantRequest;
         if (a.length < 3) { usage(); return; }
         boolean both = a[1].equalsIgnoreCase("interface");
         boolean gui = both || a[1].equalsIgnoreCase("gui");
@@ -120,9 +137,28 @@ public final class SetCommand extends Command {
             logDirect(a[1] + " · " + choices.getSelected());
             return;
         }
+        boolean rt = a[2].equalsIgnoreCase("065e_rt");
+        if (rt && a.length == 3) {
+            RtGlass.probe(true).thenRun(() -> net.minecraft.client.MinecraftClient.getInstance().execute(() -> {
+                if (request != variantRequest) return;
+                var profile = RtGlass.profile();
+                if (profile == null) {
+                    logDirect("Не найден совместимый адаптер RTX с DXR 1.1. Настройки сохранены без изменений.");
+                    return;
+                }
+                applyVariant(a[1], gui, hud, display, true, true);
+                logDirect("DXR · " + profile.adapter);
+            }));
+            return;
+        }
         boolean experimental = a[2].equalsIgnoreCase("065e");
         if (a.length != 3 || !experimental && !a[2].equalsIgnoreCase("065d")) { usage(); return; }
+        applyVariant(a[1], gui, hud, display, experimental, false);
+    }
+
+    private void applyVariant(String label, boolean gui, boolean hud, Hud display, boolean experimental, boolean rt) {
         if (gui) {
+            SetOptions.rtGui = rt;
             if (experimental) {
                 InterfaceDefaults.gui(DropdownAppearance.configSettings());
             }
@@ -130,27 +166,29 @@ public final class SetCommand extends Command {
             BindConfig.getInstance().setKeyAndSave(GLFW.GLFW_KEY_RIGHT_SHIFT);
         }
         if (hud) {
+            SetOptions.rtHud = rt;
             if (experimental) {
                 InterfaceDefaults.hud(display);
             }
             display.mode.selected(experimental ? "Experimental" : "Classic");
             if (!display.isState()) display.setState(true);
         }
-        logDirect(a[1] + (experimental ? " · Experimental / Aurora" : " · Classic"));
+        logDirect(label + (experimental ? " · Experimental / Aurora" : " · Classic"));
     }
 
     @Override public Stream<String> tabComplete(String label, String[] a) {
         if (a.length == 0) return Stream.empty();
         String partial = a[a.length - 1].toLowerCase(Locale.ROOT);
         Stream<String> values = switch (a.length) {
-            case 1 -> Stream.of("variant", "function", "chat", "notify", "commandprefix", "cp");
+            case 1 -> Stream.of("variant", "rt", "function", "chat", "notify", "commandprefix", "cp");
             case 2 -> switch (a[0].toLowerCase(Locale.ROOT)) {
-                case "variant" -> Stream.of("interface", "gui", "hud");
+                case "rt" -> Stream.of("status", "live", "profile");
+                case "variant" -> { RtGlass.probe(false); yield Stream.of("interface", "gui", "hud"); }
                 case "function" -> modules().stream().map(m -> m.getName().replace(" ", ""));
                 case "chat" -> Stream.of("prefix", "suffix", "ignore", "unignore");
                 default -> Stream.empty();
             };
-            case 3 -> a[0].equalsIgnoreCase("variant") ? Stream.of("065e", "065d", "etheme")
+            case 3 -> a[0].equalsIgnoreCase("variant") ? (RtGlass.available() ? Stream.of("065e", "065e_rt", "065d", "etheme") : Stream.of("065e", "065d", "etheme"))
                     : a[0].equalsIgnoreCase("function") ? Stream.of("on", "off") : Stream.empty();
             case 4 -> a[2].equalsIgnoreCase("etheme") ? new GlassTheme.Picker().getList().stream().map(SetOptions::key) : Stream.empty();
             default -> Stream.empty();

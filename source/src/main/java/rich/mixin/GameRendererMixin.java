@@ -82,6 +82,9 @@ public abstract class GameRendererMixin {
 
     @Inject(method = "render", at = @At("RETURN"))
     private void aegisEndFrame(RenderTickCounter counter, boolean tick, CallbackInfo ci) {
+        var init = Initialization.getInstance();
+        if (init != null && init.getManager() != null && init.getManager().getRenderCore() != null)
+            init.getManager().getRenderCore().getBlurPipeline().live.endFrame();
         rich.util.render.FrameProfiler.endFrame();
     }
 

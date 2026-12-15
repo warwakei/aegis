@@ -3,6 +3,7 @@ package rich.util.render.pipeline;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import rich.util.render.GlassAppearance;
+import rich.util.render.RtGlass;
 import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.DepthTestFunction;
@@ -68,6 +69,47 @@ public class BlurPipeline {
                     .build()
     );
 
+    private static final RenderPipeline RT_PIPELINE = RenderPipelines.register(
+            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+                    .withLocation(Identifier.of("rich", "pipeline/gui_glass_rt"))
+                    .withVertexShader(VERTEX_SHADER)
+                    .withFragmentShader(Identifier.of("rich", "core/gui_glass_rt"))
+                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withUniform("BlurData", UniformType.UNIFORM_BUFFER)
+                    .withUniform("OpticalProfile", UniformType.UNIFORM_BUFFER)
+                    .withSampler("LiveOptics")
+                    .withSampler("FrostLevel")
+                    .withSampler("OriginalScene")
+                    .withSampler("Sampler0")
+                    .withBlend(BlendFunction.TRANSLUCENT)
+                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthWrite(false)
+                    .withCull(false)
+                    .build()
+    );
+
+    public final rich.util.render.LiveGlass live = new rich.util.render.LiveGlass();
+    private GpuBuffer rayData;
+    private RtGlass.Profile cachedProfile;
+
+    private boolean prepareProfile(GlassAppearance look) {
+        if (look == null || !look.rtEnabled()) return false;
+        var profile = RtGlass.profile();
+        if (profile == null || rich.util.render.shader.PipelineWarmup.failed(RT_PIPELINE.getLocation())) return false;
+        if (profile != cachedProfile) {
+            try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
+                ByteBuffer bytes = stack.malloc(RtGlass.BYTES);
+                profile.write(bytes);
+                bytes.flip();
+                var next = RenderSystem.getDevice().createBuffer(() -> "Aegis DXR optics", GpuBuffer.USAGE_UNIFORM, bytes);
+                if (rayData != null) rayData.close();
+                rayData = next;
+                cachedProfile = profile;
+            }
+        }
+        return true;
+    }
+
     private static final Vector4f COLOR_MODULATOR = new Vector4f(1f, 1f, 1f, 1f);
     private static final Vector3f MODEL_OFFSET = new Vector3f(0, 0, 0);
     private static final Matrix4f TEXTURE_MATRIX = new Matrix4f();
@@ -84,7 +126,7 @@ public class BlurPipeline {
 
     private boolean initialized = false;
     private boolean backdropCaptured;
-    private GpuTextureView backdropView;
+    private GpuTextureView backdropView, frostView;
 
     private int getFixedScaledWidth() {
         MinecraftClient client = MinecraftClient.getInstance();
@@ -163,6 +205,7 @@ public class BlurPipeline {
         RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(
                 framebuffer.getColorAttachment(), copyTexture, 0, 0, 0, 0, 0,
                 framebuffer.textureWidth, framebuffer.textureHeight);
+        frostView=null;
         backdropView = copyTextureView;
         return backdropCaptured = true;
     }
@@ -172,6 +215,7 @@ public class BlurPipeline {
         if (passes > 0) {
             var blurred = kawase.blur(copyTexture, copyTextureView, lastWidth, lastHeight, passes, spread);
             if (blurred != null) backdropView = blurred;
+            frostView=kawase.frostLevel();
         }
         return true;
     }
@@ -205,12 +249,15 @@ public class BlurPipeline {
         int fixedScreenWidth = getFixedScaledWidth();
         int fixedScreenHeight = getFixedScaledHeight();
 
+        boolean rt = captured && prepareProfile(look);
         prepareUniformData(x, y, width, height,
                 fixedScreenWidth,
                 fixedScreenHeight,
                 fbWidth, fbHeight,
                 FIXED_GUI_SCALE, radius, radii, color, look, opacity);
 
+        GpuTextureView atlas = rt && radii[0]>=0 ? live.prepare(dataBuffer,x,y,width,height,radii[0],
+                fixedScreenWidth,fixedScreenHeight,look) : null;
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
 
         if (!captured) encoder.copyTextureToTexture(
@@ -237,7 +284,7 @@ public class BlurPipeline {
                 client.getFramebuffer().getDepthAttachmentView(),
                 OptionalDouble.empty())) {
 
-            renderPass.setPipeline(glass ? GLASS_PIPELINE : PIPELINE);
+            renderPass.setPipeline(rt ? RT_PIPELINE : glass ? GLASS_PIPELINE : PIPELINE);
             renderPass.setVertexBuffer(0, dummyVertexBuffer);
             if (glass) renderPass.bindTexture("OriginalScene", copyTextureView, sampler);
             renderPass.bindTexture("Sampler0", captured ? backdropView : copyTextureView, sampler);
@@ -246,7 +293,12 @@ public class BlurPipeline {
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
             renderPass.setUniform("BlurData", uniformBuffer);
 
-            boolean timed = rich.util.render.FrameProfiler.startDraw(glass ? "Liquid Glass" : "Blur");
+            if (rt) {
+                renderPass.setUniform("OpticalProfile", rayData);
+                renderPass.bindTexture("FrostLevel",frostView==null ? backdropView : frostView,sampler);
+                renderPass.bindTexture("LiveOptics",atlas == null ? copyTextureView : atlas,sampler);
+            }
+            boolean timed = rich.util.render.FrameProfiler.startDraw(rt ? "DXR Glass" : glass ? "Liquid Glass" : "Blur");
             try { renderPass.draw(0, 6); } finally { rich.util.render.FrameProfiler.endDraw(timed); }
         }
     }
@@ -310,6 +362,10 @@ public class BlurPipeline {
     }
 
     public void close() {
+        live.close();
+        if (rayData != null) rayData.close();
+        rayData = null;
+        cachedProfile = null;
         if (uniformBuffer != null) {
             uniformBuffer.close();
             uniformBuffer = null;

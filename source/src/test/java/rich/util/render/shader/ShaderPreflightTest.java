@@ -22,7 +22,7 @@ public class ShaderPreflightTest {
             int checked = 0;
             for (Path path : fragments) {
                 String name = path.getFileName().toString().replace(".fsh", "");
-                String vertex = name.equals("gui_glass") ? "blur" : name.replace("_fragment", "_vertex");
+                String vertex = name.startsWith("gui_glass") ? "blur" : name.replace("_fragment", "_vertex");
                 var v = ShaderPreflight.inspect(vertex, Files.readString(dir.resolve(vertex + ".vsh")));
                 var f = ShaderPreflight.inspect(name, Files.readString(path));
                 assertEquals(name, "", v.compare(f));

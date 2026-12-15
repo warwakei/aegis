@@ -55,7 +55,18 @@ public class Hud extends ModuleStructure {
     public final SliderSettings widgetScale = new SliderSettings("HUD Scale", "").range(75,140).setValue(100)
             .visible(this::experimental);
     public final BooleanSetting reducedMotion = new BooleanSetting("Reduce Motion", "").setValue(false);
+    private boolean musicWidget() {
+        return widgets.isSelected("Dynamic Island") || widgets.isSelected("Visualizer");
+    }
     public final BooleanSetting systemMedia = new BooleanSetting("Windows Media", "").setValue(true)
+            .visible(this::musicWidget);
+    public final BooleanSetting systemSpectrum = new BooleanSetting("Windows Spectrum", "Use the default output mix for Windows media").setValue(true)
+            .visible(() -> systemMedia.isValue() && musicWidget());
+    public final BooleanSetting mixFallback = new BooleanSetting("Visualizer Mix", "Show system output even without Windows track metadata").setValue(false)
+            .visible(() -> systemMedia.isValue() && systemSpectrum.isValue() && widgets.isSelected("Visualizer"));
+    public final BooleanSetting islandScroll = new BooleanSetting("Scroll Titles", "").setValue(true)
+            .visible(() -> widgets.isSelected("Dynamic Island"));
+    public final BooleanSetting islandProgress = new BooleanSetting("Mini Progress", "").setValue(true)
             .visible(() -> widgets.isSelected("Dynamic Island"));
     public final BooleanSetting islandAlerts = new BooleanSetting("Island Alerts", "").setValue(true)
             .visible(() -> widgets.isSelected("Dynamic Island"));
@@ -68,21 +79,21 @@ public class Hud extends ModuleStructure {
     public final SelectSetting spectrum = new SelectSetting("Spectrum", "")
             .value("Bars", "Mirror", "Curve").selected("Mirror").visible(() -> widgets.isSelected("Visualizer"));
     public final SliderSettings sensitivity = new SliderSettings("Gain", "").range(0.3f, 2f).setValue(1f)
-            .visible(() -> widgets.isSelected("Visualizer"));
+            .visible(this::musicWidget);
     public final BooleanSetting gpuTiming = new BooleanSetting("GPU Timings", "").setValue(true)
             .visible(() -> widgets.isSelected("Performance Profiler"));
     public final SelectSetting profilePage = new SelectSetting("Profile Page", "")
             .value("Events", "CPU", "Shaders").visible(() -> widgets.isSelected("Performance Profiler"));
     public final SliderSettings topRows = new SliderSettings("Profiler Rows", "").range(1, 6).setValue(3)
             .visible(() -> widgets.isSelected("Performance Profiler"));
-    public final rich.modules.module.setting.Setting[] live = {widgets, reducedMotion, motionSpeed, widgetScale, systemMedia, islandAlerts, islandHold,
+    public final rich.modules.module.setting.Setting[] live = {widgets, reducedMotion, motionSpeed, widgetScale, systemMedia, systemSpectrum, mixFallback, islandScroll, islandProgress, islandAlerts, islandHold,
             islandTop, albumTint, spectrum, sensitivity, gpuTiming, profilePage, topRows};
 
     public final rich.modules.module.setting.implement.SelectSetting mode =
             new rich.modules.module.setting.implement.SelectSetting("Style", "").value("Classic", "Experimental").selected("Classic");
     public final BooleanSetting hideOnDropdown = new BooleanSetting("Hide in Experimental GUI", "")
             .setValue(true).visible(this::experimental);
-    public final rich.util.render.GlassAppearance glass = new rich.util.render.GlassAppearance();
+    public final rich.util.render.GlassAppearance glass = new rich.util.render.GlassAppearance(true);
     public final rich.modules.module.setting.implement.ColorSetting glassTint =
             new rich.modules.module.setting.implement.ColorSetting("HUD Glass Tint", "").value(0xE5171521).visible(this::experimental);
     public final rich.modules.module.setting.implement.ColorSetting glassAccent =
