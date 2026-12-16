@@ -1,6 +1,9 @@
 # Aegis Neo 0.6.5 · Showcase
 
-Новый профиль стартует с Classic. Команда `.set variant interface 065e` применяет встроенные настройки FINALLYBLYAT с Aurora для GUI и HUD. В существующем профиле выбери Render → Hud → Style → Experimental. Кнопка Showcase → Apply отдельно в Appearance и Hud сбрасывает оптику и контуры, сохраняя пользовательские цвета.
+Новый профиль стартует с Classic. Команда `.set variant interface 065e` применяет встроенные настройки дефолтного конфига с темой Aurora для GUI и HUD. В существующем профиле выбери Render → Hud → Style → Experimental. Кнопка Showcase → Apply отдельно в Appearance и Hud сбрасывает оптику и контуры, сохраняя пользовательские цвета.
+
+Так же можно выбрать версию с рейтрейсингом: `.set variant interface 065e_rt`
+*(Минимальная рекомендуемая видеокарта для рейтрейсинга - RTX 2060)
 
 ## Live HUD
 
