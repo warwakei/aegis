@@ -38,7 +38,14 @@ gradlew runclient -Pnosplash
 ```
 
 ## Credits
-Original Aegis Beta project (it's also mine, but old)
+
+Original Aegis Beta project (it's also mine, but old) 
+
+
 warwakei (me)
+
+
 nx3n(nx33n)
+
+
 Rich project (1.21.4 for beta, and 1.21.11 for current Neo)
