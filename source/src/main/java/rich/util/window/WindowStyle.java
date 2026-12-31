@@ -18,6 +18,15 @@ public class WindowStyle {
     }
 
     public static void setDarkMode(long windowHandle) {
+        if (windowHandle == 0 || !Platform.isWindows()) return;
+        try {
+            applyDarkMode(windowHandle);
+        } catch (LinkageError | RuntimeException ignored) {
+            // Optional Windows decoration.
+        }
+    }
+
+    private static void applyDarkMode(long windowHandle) {
         long hwnd = GLFWNativeWin32.glfwGetWin32Window(windowHandle);
         HWND hwndJna = new HWND(new Pointer(hwnd));
         int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;

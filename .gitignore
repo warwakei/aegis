@@ -61,3 +61,15 @@ replay_*.log
 
 # личный зип (не в репу)
 /source/src/main/java/rich/util.zip
+
+# Personal runtime data
+/AegisNeo/configs/accounts.json
+/AegisNeo/configs/friends.json
+/AegisNeo/configs/waypoints.json
+/config/viafabricplus/accounts.json
+/command_history.txt
+/debug-profile.json
+/servers.dat
+/servers.dat_old
+/usercache.json
+/win_event1788840228578.txt

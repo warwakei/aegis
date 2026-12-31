@@ -16,10 +16,10 @@
 
 - **Main mod ID:** `copyright`, client-side only (`"environment": "client"`)
 - **Updater mod ID:** `aegis_updater`, runs before main mod, auto-downloads from GitHub (`warwakei/aegis`)
-- **PreLaunch entrypoints (main mod):** `rich.util.mods.config.wave.ResourceManager`, `rich.util.mods.config.wave.WaveCapesConfigOverride` (runs before splash)
+- **PreLaunch (main mod)** — WaveCapesConfigOverride
 - **PreLaunch entrypoint (updater):** `aegis.updater.UpdaterEntrypoint`
 - **Client entrypoint:** `rich.Initialization` (implements `ClientModInitializer`)
-- **Init flow:** `Initialization.onInitializeClient()` → splash screen setup → `SplashScreenManager` calls `Initialization.init()` → `Manager.init()` bootstraps everything in order: macro/way repos → config loads (BlockESP, Friend, Ignore, Prefix, Staff, Proxy, Drag, Bind) → fonts → TPS tracker → ClickGui → EventManager → RenderCore → Scissor → HUD elements → ModuleRepository → ModuleProvider → ModuleSwitcher → ConfigSystem → CommandManager → HeartbeatManager (license check)
+- **Init flow** — MinecraftClientMixin initializes Manager. Fabric lifecycle callbacks maximize and focus the window.
 - **Main mod requires updater:** throws `RuntimeException` if `aegis_updater` not loaded (`Initialization.java:26`)
 - **`AegisNeo/` dir:** empty, reserved for runtime config output
 - **`run/` dir:** Minecraft dev runtime (gitignored), contains real Fabric profile
@@ -40,7 +40,6 @@
 - Custom shader-based rendering via `RenderCore` with `ShaderCompilationTracker` for async shader compilation tracking
 - Render pipelines: `KawaseBlurPipeline`, `TexturePipeline`, `RectPipeline`, `OutlinePipeline`, `BlurPipeline`, `GlowOutlinePipeline`, `GlassCompositePipeline`, `HoloSheenPipeline`, `IridescentOutlinePipeline`, `MaskDiffPipeline`, `Arc2D`, `ArcOutline2D`
 - Font system: `FontInitializer.register()` → loads custom atlases via `FontAtlas` + `FontRenderer` + `FontPipeline`
-- **Cyrillic path quirk:** `src/main/java/rich/util/render/сliemtpipeline/ClientPipelines.java` uses Cyrillic 'с' instead of Latin 'c' — will fail to compile on non-Windows systems; rename directory to `clientpipeline` (Latin) if porting
 - Glass hands renderer: `GlassHandsRenderer` with dedicated `GlassHandsRenderEvent`
 - Item render: custom `ItemRender` + `FakePlayerRenderer`
 
@@ -51,11 +50,7 @@ Extensively used: `@Getter`, `@Setter`, `@FieldDefaults(level = AccessLevel.PRIV
 ## Anti-piracy / license
 
 - `antidaunleak.api` — native (VMProtect) anti-leak integration, `@Native` annotation on critical methods
-- `HeartbeatManager` — license validation on startup, sends Discord webhook notification
-- `ResourceManager.g1()` provides HWID-based auth string
 - `UserProfile` from antidaunleak provides `username`, `uid`, `hwid` profile data
-- `@Native(type = Native.Type.VMProtectBeginUltra)` on `Initialization.p1()`
-- `DiscordWebhookNotifier.sendLaunchNotification()` fires on game start
 
 ## NetPanel
 

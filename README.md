@@ -12,30 +12,28 @@
 * **Modloader:** Fabric
 * **Dependencies:** Fabric API only
 
-## About
+## Run the full pack
 
-Uh.... Nothing to say, just run and see.
+Download [the New Year pack](https://github.com/warwakei/aegis/releases/tag/v0.6.5-beta) and extract it. Install a 64-bit JDK 21. The first launch needs internet for Gradle, Minecraft and game assets.
 
-## Installation
+* **Windows** — double-click `aegis-runclient.bat` in the root folder.
+* **Linux and macOS** — run `cd source && sh gradlew runClient` from the root folder.
 
-1. Install Fabric for Minecraft 1.21.11
-2. Install Fabric API mod
-3. Put Aegis Neo jar to mods folder
-4. Run game
+The pack includes Sodium, Lithium, FerriteCore and the other mods in [mods](mods). Gradle builds Aegis from source. Keep the release JAR out of this folder to avoid loading Aegis twice.
 
-Or use client from source:
-```bash
-git clone https://github.com/warwakei/aegis
-cd aegis\source
-gradlew runclient -Pnosplash
-```
+After a successful first launch, use `aegis-runclient.bat --offline` or `sh gradlew runClient --offline` with the same Gradle cache. This lets Gradle reuse cached dependencies. Online services still need a connection.
 
-(All next runs you just need go to aegis\source folder and send "gradlew runclient -Pnosplash" command)
+## Already have Fabric?
+
+Use Minecraft 1.21.11, Fabric Loader 0.18.4 or newer and Fabric API. Drop **AegisNeo-0.6.5.jar** into your mods folder and remove older Aegis versions. No updater required. The standalone JAR leaves your mod selection up to you.
+
+## Startup and graphics
+
+Aegis opens maximized in windowed mode and requests focus where the desktop allows it. No custom splash or intro video. Use `.set variant interface 065e` for Aurora. The optional `065e_rt` interface requires Windows x64 and DXR support. See [Showcase](source/SHOWCASE.md).
 
 ## Build
-```bash
-./gradlew build
-```
+
+From `source` run `./gradlew build` (Windows — `gradlew.bat build`). Find the JAR in `build/libs`.
 
 ## Credits
 

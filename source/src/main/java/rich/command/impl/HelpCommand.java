@@ -9,130 +9,112 @@ import net.minecraft.util.Formatting;
 import rich.command.Command;
 import rich.command.CommandManager;
 import rich.command.helpers.Paginator;
-import rich.command.helpers.TabCompleteHelper;
 
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Locale;
 import java.util.stream.Stream;
 
 public class HelpCommand extends Command {
 
     public HelpCommand() {
-        super("help", "Показывает список всех доступных команд");
+        super("help", "Список команд, поиск и справка", "h", "?");
     }
 
     @Override
     public void execute(String label, String[] args) {
         CommandManager manager = CommandManager.getInstance();
-
-        if (args.length == 0 || isInteger(args[0])) {
-            int page = 1;
-            if (args.length > 0 && isInteger(args[0])) {
-                page = Integer.parseInt(args[0]);
-            }
-
-            List<Command> commands = manager.getCommands().stream()
-                    .filter(cmd -> !cmd.hiddenFromHelp())
-                    .collect(Collectors.toList());
-
-            Paginator<Command> paginator = new Paginator<>(commands);
-            paginator.setPage(page);
-
-            paginator.display(
-                    () -> {
-                        logDirectRaw(Text.literal(getLine()));
-                        logDirect("§f§lДОСТУПНЫЕ КОМАНДЫ");
-                        logDirectRaw(Text.literal(getLine()));
-                    },
-                    command -> {
-                        String name = command.getName();
-                        String fullName = manager.getPrefix() + name;
-
-                        MutableText shortDescComponent = Text.literal(" §8- §7" + command.getShortDesc());
-
-                        MutableText hoverComponent = Text.literal("");
-                        hoverComponent.setStyle(hoverComponent.getStyle().withColor(Formatting.GRAY));
-                        hoverComponent.append(Text.literal(fullName).formatted(Formatting.WHITE));
-                        hoverComponent.append("\n§7" + command.getShortDesc());
-                        hoverComponent.append("\n\n§8Нажмите, чтобы просмотреть полную справку о команде");
-
-                        String clickCommand = manager.getPrefix() + String.format("%s %s", label, name);
-
-                        MutableText component = Text.literal("§f" + fullName);
-                        component.append(shortDescComponent);
-                        component.setStyle(component.getStyle()
-                                .withHoverEvent(new HoverEvent.ShowText(hoverComponent))
-                                .withClickEvent(new ClickEvent.RunCommand(clickCommand)));
-
-                        return component;
-                    },
-                    manager.getPrefix() + label
-            );
-        } else {
-            String commandName = args[0].toLowerCase();
-            Command command = manager.getCommand(commandName);
-
-            if (command == null) {
-                logDirect("Команда '" + commandName + "' не найдена!", Formatting.RED);
+        String prefix = manager.getPrefix();
+        String help = prefix + label;
+        int end = args.length;
+        int page = 1;
+        if (end > 0 && args[end - 1].matches("[+-]?[0-9]+")) {
+            try {
+                page = Integer.parseInt(args[--end]);
+            } catch (NumberFormatException e) {
+                logDirect("Слишком большой номер страницы.", Formatting.RED);
                 return;
             }
-
-            logDirectRaw(Text.literal(getLine()));
-            logDirect("§f§l" + command.getName().toUpperCase());
-            logDirectRaw(Text.literal(getLine()));
-
-            List<String> desc = command.getLongDesc();
-            boolean firstLine = true;
-
-            for (String line : desc) {
-                if (line.isEmpty()) {
-                    continue;
-                }
-                logDirect("§7" + line);
-                if (firstLine) {
-                    logDirectRaw(Text.literal(getLine()));
-                    firstLine = false;
-                }
-            }
-
-            logDirectRaw(Text.literal(getLine()));
         }
+
+        String query = String.join(" ", Arrays.copyOf(args, end));
+        if (end == 1 && end == args.length) {
+            Command exact = manager.getCommand(query);
+            if (exact == null && query.startsWith(prefix)) {
+                exact = manager.getCommand(query.substring(prefix.length()));
+            }
+            if (exact != null && !exact.hiddenFromHelp()) {
+                showDetails(exact, prefix);
+                return;
+            }
+        }
+
+        String term = query.toLowerCase(Locale.ROOT);
+        List<Command> commands = manager.getCommands().stream()
+                .filter(cmd -> !cmd.hiddenFromHelp())
+                .filter(cmd -> cmd.getAllNames().stream().anyMatch(n -> n.toLowerCase(Locale.ROOT).contains(term))
+                        || cmd.getShortDesc().toLowerCase(Locale.ROOT).contains(term))
+                .sorted(Comparator.comparing(Command::getName))
+                .toList();
+        if (commands.isEmpty()) {
+            logDirect("Ничего не найдено. Попробуйте часть названия или " + help + " для списка.", Formatting.RED);
+            return;
+        }
+
+        Paginator<Command> paginator = new Paginator<>(commands);
+        if (page < 1 || page > paginator.getTotalPages()) {
+            logDirect("Допустимые страницы от 1 до " + paginator.getTotalPages() + ".", Formatting.RED);
+            return;
+        }
+        paginator.setPage(page);
+        paginator.display(() -> {
+            logDirectRaw(Text.literal(getLine()));
+            logDirect("§f§l" + (query.isEmpty() ? "ДОСТУПНЫЕ КОМАНДЫ" : "ПОИСК §r§f" + query)
+                    + " §7(" + commands.size() + ")");
+            logDirect("§7" + help + " <команда | поиск | страница> · Tab для подсказок");
+            logDirectRaw(Text.literal(getLine()));
+        }, command -> {
+            String name = command.getName();
+            MutableText row = Text.literal("§f" + prefix + name + " §8- §7" + command.getShortDesc());
+            Text hint = Text.literal(String.join(", ", command.getAllNames()) + "\n§7Открыть справку");
+            return row.setStyle(row.getStyle()
+                    .withHoverEvent(new HoverEvent.ShowText(hint))
+                    .withClickEvent(new ClickEvent.RunCommand(help + " " + name)));
+        }, query.isEmpty() ? help : help + " " + query);
+    }
+
+    private void showDetails(Command command, String prefix) {
+        logDirectRaw(Text.literal(getLine()));
+        logDirect("§f§l" + prefix + command.getName());
+        if (!command.getAliases().isEmpty()) {
+            logDirect("§7Алиасы §f" + prefix + String.join(", " + prefix, command.getAliases()));
+        }
+        for (String line : command.getLongDesc()) {
+            if (!line.isBlank()) logDirect("§7" + line);
+        }
+        logDirectRaw(Text.literal(getLine()));
     }
 
     @Override
     public Stream<String> tabComplete(String label, String[] args) {
-        if (args.length == 1) {
-            return new TabCompleteHelper()
-                    .filterPrefix(args[0])
-                    .addCommands(CommandManager.getInstance())
-                    .stream();
-        }
-        return Stream.empty();
-    }
-
-    @Override
-    public String getShortDesc() {
-        return "Просмотр всех доступных команд";
+        if (args.length > 1) return Stream.empty();
+        String partial = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
+        return CommandManager.getInstance().getCommands().stream()
+                .filter(cmd -> !cmd.hiddenFromHelp())
+                .flatMap(cmd -> cmd.getAllNames().stream())
+                .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(partial))
+                .distinct().sorted();
     }
 
     @Override
     public List<String> getLongDesc() {
-        return Arrays.asList(
-                "С помощью этой команды можно просмотреть подробную справочную информацию о том, как использовать определенные команды",
-                "Использование:",
-                "> help - Перечисляет все команды и их краткие описания.",
-                "> help <command> - Отображение справочной информации по конкретной команде."
-        );
-    }
-
-    private boolean isInteger(String s) {
-        try {
-            Integer.parseInt(s);
-            return true;
-        } catch (NumberFormatException e) {
-            return false;
-        }
+        String help = CommandManager.getInstance().getPrefix() + getName();
+        return List.of(getShortDesc(),
+                "> " + help + " [страница] — список команд",
+                "> " + help + " <команда или алиас> — подробная справка",
+                "> " + help + " <текст> [страница] — поиск по названиям, алиасам и описаниям",
+                "Например, " + help + " cfg или " + help + " конфиг");
     }
 
     public static String getLine() {

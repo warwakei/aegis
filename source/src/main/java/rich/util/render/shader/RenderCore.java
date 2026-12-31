@@ -3,11 +3,9 @@ package rich.util.render.shader;
 import net.minecraft.client.MinecraftClient;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
-import rich.client.splash.LoadingStages;
 import rich.util.render.font.FontRenderer;
 import rich.util.render.font.Fonts;
 import rich.util.render.pipeline.*;
-
 
 public class RenderCore {
 
@@ -47,12 +45,10 @@ public class RenderCore {
     }
 
     public void init() {
-        LoadingStages.COMPILING_CORE_SHADERS.update();
         // Пайплайны нельзя собирать здесь: init() вызывается из конструктора MinecraftClient,
         // когда первая загрузка ресурсов ещё идёт и ShaderLoader ещё не знает исходников.
         // Прогрев делается в warmup(), когда reload уже завершён.
 
-        LoadingStages.LOADING_FONTS.update();
         ensureFontsLoaded();
         ensureArcInitialized();
         ensureArcOutlineInitialized();
@@ -63,10 +59,10 @@ public class RenderCore {
                     Thread.ofPlatform().daemon().name("Aegis-render-prepare-", 0).factory());
     private final PipelineWarmup warmup = new PipelineWarmup();
 
-    public void warmup(boolean showProgress) {
+    public void warmup() {
         if (preparation.isShutdown()) return;
         fontRenderer.reload(preparation);
-        warmup.start(preparation, showProgress);
+        warmup.start(preparation);
     }
 
     public void beginFrame() {

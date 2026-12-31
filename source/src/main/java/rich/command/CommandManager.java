@@ -32,6 +32,9 @@ public class CommandManager {
 
     public void init() {
         registerCommand(new HelpCommand());
+        registerCommand(new DoctorCommand());
+        registerCommand(new ModulesCommand());
+        registerCommand(new InspectCommand());
         registerCommand(new ConfigCommand());
         registerCommand(new AutoBuyCommand());
         registerCommand(new FriendCommand());
@@ -91,7 +94,11 @@ public class CommandManager {
             }
 
             if (!execute(commandStr)) {
-                sendError("Неизвестная команда. Используйте " + prefix + "help для списка команд.");
+                String name = commandStr.strip().split("\\s+", 2)[0];
+                String suggestion = closest(name, commands.stream().filter(c -> !c.hiddenFromHelp())
+                        .flatMap(c -> c.getAllNames().stream()));
+                sendError("Неизвестная команда " + name + ". " + (suggestion == null
+                        ? "Список команд — " + prefix + "help" : "Возможно, " + prefix + suggestion + "?"));
             }
         }
     }
@@ -127,16 +134,48 @@ public class CommandManager {
         Command command = getCommand(commandName);
         if (command != null) {
             try {
-                if (command instanceof SetCommand set) set.raw(input.stripLeading().substring(commandName.length()));
+                if (args.length == 1 && List.of("/?", "--help", "-h").contains(args[0])) {
+                    getCommand("help").execute("help", new String[]{command.getName()});
+                } else if (command instanceof SetCommand set) set.raw(input.stripLeading().substring(commandName.length()));
                 else command.execute(commandName, args);
                 return true;
             } catch (Exception e) {
                 sendError("Ошибка при выполнении команды: " + e.getMessage());
                 e.printStackTrace();
+                return true;
             }
         }
 
         return false;
+    }
+
+    // Suggestions are advisory. A typo must never run a different command.
+    public static String closest(String input, Stream<String> candidates) {
+        String s = input.toLowerCase(Locale.ROOT);
+        if (s.length() < 2 || s.length() > 64) return null;
+        int best = s.length() < 4 ? 1 : 2;
+        String result = null;
+        for (String candidate : candidates.sorted().toList()) {
+            String t = candidate.toLowerCase(Locale.ROOT);
+            if (Math.abs(t.length() - s.length()) > best) continue;
+            int[] cost = new int[t.length() + 1];
+            Arrays.setAll(cost, i -> i);
+            for (int i = 1; i <= s.length(); i++) {
+                int diagonal = cost[0];
+                cost[0] = i;
+                for (int j = 1; j <= t.length(); j++) {
+                    int old = cost[j];
+                    cost[j] = Math.min(Math.min(old, cost[j-1]) + 1,
+                            diagonal + (s.charAt(i-1) == t.charAt(j-1) ? 0 : 1));
+                    diagonal = old;
+                }
+            }
+            if (cost[t.length()] <= best) {
+                result = candidate;
+                best = cost[t.length()] - 1;
+            }
+        }
+        return result;
     }
 
     public Stream<String> tabComplete(String input) {
@@ -156,6 +195,10 @@ public class CommandManager {
 
         if (command != null) {
             String[] subArgs = Arrays.copyOfRange(args, 1, args.length);
+            if (subArgs.length == 1 && (subArgs[0].startsWith("-") || subArgs[0].startsWith("/"))) {
+                return Stream.concat(Stream.of("/?", "--help", "-h").filter(v -> v.startsWith(subArgs[0])),
+                        command.tabComplete(commandName, subArgs)).distinct();
+            }
             return command.tabComplete(commandName, subArgs);
         }
 

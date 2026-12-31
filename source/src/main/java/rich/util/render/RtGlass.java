@@ -33,6 +33,11 @@ public final class RtGlass {
         }
     }
 
+    public static boolean supportedPlatform() {
+        return System.getProperty("os.name", "").startsWith("Windows")
+                && "amd64".equalsIgnoreCase(System.getProperty("os.arch"));
+    }
+
     public static Profile profile() { return current; }
     public static boolean available() {
         probe(false);
@@ -40,11 +45,10 @@ public final class RtGlass {
     }
     public static synchronized boolean busy() { return task != null && !task.isDone(); }
     public static synchronized CompletableFuture<Void> probe(boolean refresh) {
+        if (!supportedPlatform()) return CompletableFuture.completedFuture(null);
         if (task != null && (!refresh || !task.isDone())) return task;
         task = CompletableFuture.runAsync(() -> {
             try {
-                if (!System.getProperty("os.name", "").startsWith("Windows")
-                        || !"amd64".equalsIgnoreCase(System.getProperty("os.arch"))) return;
                 if (!loaded) {
                     try (var in = RtGlass.class.getResourceAsStream("/natives/aegis-glass.dll")) {
                         if (in == null) return;

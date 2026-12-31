@@ -8,7 +8,6 @@ import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.util.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import rich.client.splash.SplashScreenManager;
 
 import java.util.*;
 import java.util.concurrent.*;
@@ -22,7 +21,6 @@ public final class PipelineWarmup {
     private record Job(RenderPipeline pipeline, CompletableFuture<String> result) {}
     private final List<Job> jobs = new ArrayList<>();
     private int total;
-    private boolean splash;
 
     public static boolean failed(Identifier id) { return failed.contains(id); }
 
@@ -32,9 +30,8 @@ public final class PipelineWarmup {
         failed.clear();
     }
 
-    public void start(Executor executor, boolean showProgress) {
+    public void start(Executor executor) {
         clear();
-        splash = showProgress;
         var loader = MinecraftClient.getInstance().getShaderLoader();
         Map<Stage, CompletableFuture<ShaderPreflight>> checks = new HashMap<>();
         java.util.function.Function<Stage, CompletableFuture<ShaderPreflight>> check = stage -> checks.computeIfAbsent(stage, key -> {
@@ -93,8 +90,6 @@ public final class PipelineWarmup {
                 ShaderCompilationTracker.completeShader();
                 LOG.debug("{} compiled in {} us", id, (System.nanoTime() - start) / 1000);
             }
-            if (splash && MinecraftClient.getInstance().getOverlay() instanceof net.minecraft.client.gui.screen.SplashOverlay)
-                SplashScreenManager.updateProgress(20 + 35 * (total - jobs.size()) / total, "Шейдеры: " + id);
             if (++compiled == 3 || System.nanoTime() >= deadline) break;
         }
         if (jobs.isEmpty()) LOG.info("Shader warmup: {} pipelines, {} failed, {} ms GPU preparation", total,

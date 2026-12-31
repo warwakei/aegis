@@ -35,7 +35,7 @@ public class PrefixCommand extends Command {
         String action = args[0].toLowerCase();
 
         if (action.equals("set")) {
-            if (args.length < 2) {
+            if (args.length != 2) {
                 logDirect("Использование: prefix set <symbol>", Formatting.RED);
                 return;
             }
@@ -47,8 +47,8 @@ public class PrefixCommand extends Command {
                 return;
             }
 
-            if (newPrefix.contains(" ")) {
-                logDirect("Префикс не может содержать пробелы!", Formatting.RED);
+            if (newPrefix.startsWith("/") || newPrefix.isBlank() || newPrefix.chars().anyMatch(Character::isWhitespace)) {
+                logDirect("Префикс не может начинаться с / или содержать пробелы.", Formatting.RED);
                 return;
             }
 
@@ -66,7 +66,7 @@ public class PrefixCommand extends Command {
             return Stream.of("set").filter(s -> s.startsWith(args[0].toLowerCase()));
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("set")) {
-            return Stream.of(".", "!", "$", "#", "-", "/").filter(s -> s.startsWith(args[1]));
+            return Stream.of(".", "!", "$", "#", "-").filter(s -> s.startsWith(args[1]));
         }
         return Stream.empty();
     }

@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 
 public final class SetOptions {
     private SetOptions() {}
-    public static volatile boolean dropdown, rtGui, rtHud;
+    public static volatile boolean dropdown, rtGui, rtHud, rtInterface;
     public static volatile boolean liveGlass = true;
     public static volatile String start = "", end = "";
     private static final Pattern AFFIX = Pattern.compile(
@@ -61,6 +61,7 @@ public final class SetOptions {
         json.addProperty("experimentalGui", dropdown);
         json.addProperty("rtGui", rtGui);
         json.addProperty("rtHud", rtHud);
+        json.addProperty("rtInterface", rtInterface);
         json.addProperty("liveGlass", liveGlass);
         json.addProperty("chatStart", start);
         json.addProperty("chatEnd", end);
@@ -69,8 +70,10 @@ public final class SetOptions {
 
     public static void load(JsonElement data) {
         JsonObject json = data != null && data.isJsonObject() ? data.getAsJsonObject() : new JsonObject();
-        rtGui = json.has("rtGui") && json.get("rtGui").getAsBoolean();
-        rtHud = json.has("rtHud") && json.get("rtHud").getAsBoolean();
+        boolean dxr = rich.util.render.RtGlass.supportedPlatform();
+        rtGui = dxr && json.has("rtGui") && json.get("rtGui").getAsBoolean();
+        rtHud = dxr && json.has("rtHud") && json.get("rtHud").getAsBoolean();
+        rtInterface = dxr && (json.has("rtInterface") ? json.get("rtInterface").getAsBoolean() : rtGui && rtHud);
         liveGlass = !json.has("liveGlass") || json.get("liveGlass").getAsBoolean();
         if (rtGui || rtHud) rich.util.render.RtGlass.probe(false);
         dropdown = json.has("experimentalGui") && json.get("experimentalGui").getAsBoolean();

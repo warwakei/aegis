@@ -28,15 +28,12 @@ import rich.modules.impl.combat.NoInteract;
 import rich.modules.impl.render.Hud;
 import rich.screens.clickgui.ClickGui;
 import rich.screens.menu.MainMenuScreen;
+import rich.screens.menu.IntroScreen;
 import rich.util.Version;
 import rich.util.config.ConfigSystem;
 import rich.util.render.font.FontRenderer;
 import rich.util.session.SessionChanger;
 import rich.util.window.WindowStyle;
-import rich.client.splash.SplashScreen;
-import rich.client.splash.SplashScreenManager;
-import antidaunleak.api.UserProfile;
-import org.lwjgl.glfw.GLFW;
 
 import static rich.IMinecraft.mc;
 
@@ -75,52 +72,8 @@ public abstract class MinecraftClientMixin {
 
     @Inject(method = "stop", at = @At("HEAD"))
     private void onStop(CallbackInfo ci) {
-        long startMs = System.currentTimeMillis();
-        boolean splashEnabled = SplashScreenManager.isEnabled();
-
-        // прячем окно кажем сплеш выхода
-        if (splashEnabled) {
-            try {
-                MinecraftClient client = (MinecraftClient) (Object) this;
-                if (client.getWindow() != null) {
-                    long handle = client.getWindow().getHandle();
-                    if (handle != 0L) {
-                        GLFW.glfwHideWindow(handle);
-                    }
-                }
-            } catch (Throwable ignored) {}
-        }
-
-        SplashScreen finishingSplash = null;
-        try {
-            finishingSplash = SplashScreenManager.showFinishingScreen();
-        } catch (Throwable ignored) {}
-
         ConfigSystem configSystem = ConfigSystem.getInstance();
-        if (configSystem != null) {
-            configSystem.shutdown();
-        }
-
-        // держим сплеш чтоб красиво выйти
-        if (splashEnabled) {
-            long elapsed = System.currentTimeMillis() - startMs;
-            long remaining = 3000L - elapsed;
-            if (remaining > 0L) {
-                try {
-                    Thread.sleep(remaining);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            }
-        }
-
-        try {
-            if (finishingSplash != null) {
-                finishingSplash.close();
-            } else {
-                SplashScreenManager.closeFinishingScreen();
-            }
-        } catch (Throwable ignored) {}
+        if (configSystem != null) configSystem.shutdown();
     }
 
     @Inject(method = "setScreen", at = @At("HEAD"))
@@ -138,7 +91,10 @@ public abstract class MinecraftClientMixin {
 
     @Inject(method = "setScreen", at = @At("HEAD"), cancellable = true)
     private void redirectTitleScreen(Screen screen, CallbackInfo ci) {
-        if (screen instanceof TitleScreen && !(screen instanceof MainMenuScreen)) {
+        if (Version.INTRO_ENABLED && screen instanceof MainMenuScreen && IntroScreen.offer()) {
+            ci.cancel();
+            ((MinecraftClient)(Object)this).setScreen(IntroScreen.create());
+        } else if (screen instanceof TitleScreen) {
             ci.cancel();
             ((MinecraftClient)(Object)this).setScreen(new MainMenuScreen());
         }
@@ -189,9 +145,7 @@ public abstract class MinecraftClientMixin {
         }
     }
 
-
-
-    @Inject(method = "handleInputEvents", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;getInventory()Lnet/minecraft/entity/player/PlayerInventory;"), cancellable = true)
+@Inject(method = "handleInputEvents", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;getInventory()Lnet/minecraft/entity/player/PlayerInventory;"), cancellable = true)
     public void handleInputEventsHook(CallbackInfo ci) {
         HotBarUpdateEvent event = new HotBarUpdateEvent();
         EventManager.callEvent(event);

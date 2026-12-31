@@ -1,5 +1,9 @@
 package rich.command.impl;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import net.minecraft.text.ClickEvent;
 import net.minecraft.text.HoverEvent;
 import net.minecraft.text.MutableText;
@@ -36,6 +40,7 @@ public class ConfigCommand extends Command {
         String arg = args.length > 0 ? args[0].toLowerCase(Locale.US) : "list";
 
         switch (arg) {
+            case "verify", "check" -> verify(args);
             case "load" -> {
                 if (args.length < 2) {
                     logDirect("Использование: config load <name>", Formatting.RED);
@@ -123,9 +128,9 @@ public class ConfigCommand extends Command {
                     String os = System.getProperty("os.name").toLowerCase();
 
                     ProcessBuilder pb;
-                    if (os.contains("win")) {
+                    if (os.startsWith("windows")) {
                         pb = new ProcessBuilder("explorer", configDir.toAbsolutePath().toString());
-                    } else if (os.contains("mac")) {
+                    } else if (os.contains("mac") || os.contains("darwin")) {
                         pb = new ProcessBuilder("open", configDir.toAbsolutePath().toString());
                     } else {
                         pb = new ProcessBuilder("xdg-open", configDir.toAbsolutePath().toString());
@@ -143,6 +148,7 @@ public class ConfigCommand extends Command {
                 logDirect("§7> config load <name> §8- §fЗагружает конфиг.");
                 logDirect("§7> config save <name> §8- §fСохраняет конфиг.");
                 logDirect("§7> config list §8- §fВозвращает список конфигов");
+                logDirect("§7> config verify <name> §8- §fПроверяет JSON-структуру без загрузки.");
                 logDirect("§7> config dir §8- §fОткрывает папку с конфигами.");
                 logDirectRaw(Text.literal(getLine()));
             }
@@ -153,14 +159,14 @@ public class ConfigCommand extends Command {
     public Stream<String> tabComplete(String label, String[] args) {
         if (args.length == 1) {
             return new TabCompleteHelper()
-                    .append("load", "save", "list", "dir")
+                    .append("load", "save", "list", "verify", "check", "dir")
                     .sortAlphabetically()
                     .filterPrefix(args[0])
                     .stream();
         }
         if (args.length == 2) {
             String action = args[0].toLowerCase();
-            if (action.equals("load") || action.equals("save")) {
+            if (action.equals("load") || action.equals("save") || action.equals("verify") || action.equals("check")) {
                 return new TabCompleteHelper()
                         .append(getConfigs().toArray(new String[0]))
                         .filterPrefix(args[1])
@@ -183,6 +189,7 @@ public class ConfigCommand extends Command {
                 "> config load <name> - Загружает конфиг.",
                 "> config save <name> - Сохраняет конфиг.",
                 "> config list - Возвращает список конфигов",
+                "> config verify <name> - Проверяет JSON и структуру без загрузки.",
                 "> config dir - Открывает папку с конфигами."
         );
     }
@@ -192,14 +199,70 @@ public class ConfigCommand extends Command {
         try {
             Path configDir = ConfigPath.getConfigDirectory();
             if (Files.exists(configDir)) {
-                Files.list(configDir)
-                        .filter(path -> path.toString().endsWith(".aegisconfig"))
-                        .forEach(path -> {
-                            String name = path.getFileName().toString();
-                            configs.add(name.substring(0, name.length() - 12)); // убираем хвост конфига тут
-                        });
+                try (var files = Files.list(configDir)) {
+                    files.filter(path -> path.toString().endsWith(".aegisconfig"))
+                            .forEach(path -> {
+                                String name = path.getFileName().toString();
+                                configs.add(name.substring(0, name.length() - 12));
+                            });
+                }
             }
         } catch (IOException ignored) {}
-        return configs;
+        return configs.stream().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
+
+    private void verify(String[] args) {
+        if (args.length != 2) {
+            logDirect("Использование: config verify <name>", Formatting.RED);
+            return;
+        }
+        try {
+            Path file = ConfigPath.getConfigFile(args[1]);
+            if (!Files.isRegularFile(file)) {
+                logDirect("Конфигурация не найдена: " + args[1], Formatting.RED);
+                return;
+            }
+            long size = Files.size(file);
+            if (size > 16L * 1024 * 1024) {
+                logDirect("Проверка остановлена: конфиг больше 16 МиБ.", Formatting.RED);
+                return;
+            }
+            JsonElement parsed = JsonParser.parseString(Files.readString(file));
+            if (!parsed.isJsonObject()) {
+                logDirect("Ошибка структуры: корень должен быть JSON-объектом.", Formatting.RED);
+                return;
+            }
+            JsonObject root = parsed.getAsJsonObject();
+            if (!root.has("modules") || !root.get("modules").isJsonObject()) {
+                logDirect("Ошибка структуры: поле modules отсутствует или имеет неверный тип.", Formatting.RED);
+                return;
+            }
+            int modules = 0;
+            int malformed = 0;
+            for (var entry : root.getAsJsonObject("modules").entrySet()) {
+                if (!entry.getValue().isJsonObject()) {
+                    malformed++;
+                    continue;
+                }
+                modules++;
+                JsonObject module = entry.getValue().getAsJsonObject();
+                if (module.has("settings") && !module.get("settings").isJsonObject()) malformed++;
+            }
+            if (root.has("set") && !root.get("set").isJsonObject()) malformed++;
+            if (root.has("experimentalGui") && !root.get("experimentalGui").isJsonObject()) malformed++;
+            if (root.has("autobuy") && !root.get("autobuy").isJsonObject()) malformed++;
+            logDirect(malformed == 0
+                    ? "Конфиг структурно корректен · модулей " + modules + " · " + size + " байт · загрузка не выполнялась."
+                    : "JSON читается, но найдено проблем структуры " + malformed + " · модулей " + modules
+                    + " · загрузка не выполнялась.", malformed == 0 ? Formatting.GREEN : Formatting.YELLOW);
+        } catch (IllegalArgumentException ex) {
+            logDirect(ex.getMessage(), Formatting.RED);
+        } catch (JsonParseException ex) {
+            logDirect("Некорректный JSON · " + ex.getMessage(), Formatting.RED);
+        } catch (IOException ex) {
+            logDirect("Не удалось прочитать конфиг: " + ex.getMessage(), Formatting.RED);
+        } catch (RuntimeException ex) {
+            logDirect("Не удалось проверить конфиг: " + ex.getMessage(), Formatting.RED);
+        }
     }
 }
