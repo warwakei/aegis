@@ -31,9 +31,23 @@ Use Minecraft 1.21.11, Fabric Loader 0.18.4 or newer and Fabric API. Drop **Aegi
 
 Aegis opens maximized in windowed mode and requests focus where the desktop allows it. No custom splash or intro video. Use `.set variant interface 065e` for Aurora. The optional `065e_rt` interface requires Windows x64 and DXR support. See [Showcase](source/SHOWCASE.md).
 
-## Build
+## Build with Aegis Sentinel
 
-From `source` run `./gradlew build` (Windows — `gradlew.bat build`). Find the JAR in `build/libs`.
+Use JDK 21 and the GitHub CLI signed in with permission to run workflows on warwakei/aegis.
+In `source`, run `./gradlew build` or `./gradlew compileJava` (Windows — `gradlew.bat`).
+Sentinel waits for the Actions run matching the published branch, commit and request ID.
+For a source archive without Git history it checks published main. It never pushes local edits.
+Both commands also check the local sources and remapped JAR. Find the JAR in `build/libs`.
+
+* `./gradlew build --offline` uses cached dependencies and local checks only.
+* `./gradlew build -PlocalOnly` allows dependency downloads without requiring GitHub access.
+* `./gradlew fabricProbe -PprobeLoader=0.20.1` runs the loader probe with a specific version.
+* `runClient` does not trigger a workflow. GitHub-hosted CI never dispatches itself.
+
+The workflow compiles from scratch and tests the baseline loader plus the latest stable loader for
+Minecraft 1.21.11 from Fabric Meta. It runs Fabric discovery and dependency resolution on the actual
+distribution JAR and Fabric API with a simulated client environment. This does not start the renderer,
+apply mixins or connect to a server. See the sentinel-reports artifact for results.
 
 ## Credits
 

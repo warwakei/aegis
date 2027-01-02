@@ -33,3 +33,119 @@ def probe = tasks.register('fabricProbe') {
     }
 }
 tasks.named('check') { dependsOn probe }
+
+// GitHub can only check committed code. The local check always covers the working copy.
+def requested = gradle.startParameter.taskNames.collect { it.tokenize(':').last().toLowerCase(Locale.ROOT) }
+def explicitBuild = requested.any { it in ['build', 'compilejava'] }
+def inActions = System.getenv('GITHUB_ACTIONS') == 'true'
+if (explicitBuild && !inActions) {
+    def gate = tasks.register('sentinelPreflight') {
+        group = 'verification'
+        description = 'Wait for the matching GitHub Actions run before compilation'
+        doLast {
+            if (gradle.startParameter.offline || project.hasProperty('localOnly')) {
+                logger.lifecycle('Sentinel: local checks only. GitHub Actions skipped.')
+                return
+            }
+            def repo = 'warwakei/aegis'
+            def output = project.layout.buildDirectory.file('reports/sentinel/gh.txt').get().asFile
+            output.parentFile.mkdirs()
+            def call = { List args ->
+                def child = new ProcessBuilder(args.collect { it.toString() })
+                    .directory(project.projectDir).redirectErrorStream(true).redirectOutput(output)
+                child.environment().put('GH_PROMPT_DISABLED','1')
+                child.environment().put('GH_NO_UPDATE_NOTIFIER','1')
+                def p = child.start()
+                if (!p.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)) {
+                    p.destroyForcibly()
+                    throw new GradleException("Sentinel: command timed out: ${args[0]}")
+                }
+                if (p.exitValue()) throw new GradleException("Sentinel: ${output.text.trim()} (use --offline for local checks)")
+                output.text.trim()
+            }
+            def ghApi = { path -> new JsonSlurper().parseText(call(['gh','api',"repos/$repo/$path"])) }
+            def checkout = new File(project.projectDir.parentFile, '.git').exists()
+            def branch = checkout ? call(['git','branch','--show-current']) : 'main'
+            if (!branch) throw new GradleException('Sentinel: detached HEAD. Select a published branch or use --offline.')
+            def head = ghApi("commits/${branch}").sha
+            if (checkout && head != call(['git','rev-parse','HEAD'])) {
+                throw new GradleException("Sentinel: HEAD differs from $repo/$branch. Push first or use --offline.")
+            }
+            logger.lifecycle("Sentinel: Actions checks $repo/$branch @ $head. Unpublished files are checked locally only.")
+            def ticket = UUID.randomUUID().toString()
+            def response = call(['gh','workflow','run','build.yml','--repo',repo,'--ref',branch,'-f',"ticket=$ticket"])
+            def match = response =~ /actions\/runs\/(\d+)/
+            def id = match.find() ? match.group(1) : null
+            def until = System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(30)
+            boolean announced = false
+            while (System.nanoTime() < until) {
+                if (!id) {
+                    id = ghApi('actions/workflows/build.yml/runs?event=workflow_dispatch&per_page=30')
+                        .workflow_runs.find { it.display_title == "Sentinel $ticket" }?.id
+                }
+                if (id) {
+                    def run = ghApi("actions/runs/$id")
+                    if (run.head_sha != head || run.display_title != "Sentinel $ticket" || run.event != 'workflow_dispatch') {
+                        throw new GradleException("Sentinel: unexpected run or branch changed. ${run.html_url}")
+                    }
+                    if (!announced) {
+                        logger.lifecycle("Sentinel: ${run.html_url}")
+                        announced = true
+                    }
+                    if (run.status == 'completed') {
+                        if (run.conclusion != 'success') throw new GradleException("Sentinel: ${run.conclusion} — ${run.html_url}")
+                        logger.lifecycle("Sentinel: GitHub Actions passed for $head")
+                        return
+                    }
+                }
+                Thread.sleep(10000L)
+            }
+            throw new GradleException('Sentinel timed out waiting for GitHub Actions')
+        }
+    }
+    tasks.named('compileJava') { dependsOn gate }
+    tasks.named('build') { dependsOn gate }
+    // A standalone compile must also check the actual local sources and packaged mod.
+    if (requested.contains('compilejava')) tasks.named('compileJava') { finalizedBy 'check' }
+}
+
+tasks.register('verifyClientJar') {
+    group = 'verification'
+    description = 'Check entrypoints, bytecode, mixins, access widener and bundled codecs'
+    inputs.file(clientJar)
+    doLast {
+        new java.util.zip.ZipFile(clientJar.get().asFile).withCloseable { jar ->
+            def read = { String path ->
+                def entry = jar.getEntry(path)
+                if (entry == null) throw new GradleException("Missing from client JAR: $path")
+                jar.getInputStream(entry).withCloseable { it.bytes }
+            }
+            def meta = new JsonSlurper().parse(read('fabric.mod.json'))
+            if (meta.version != project.version.toString() || meta.environment != 'client')
+                throw new GradleException('Wrong mod version or environment')
+            if (!meta.entrypoints.client.contains('rich.Initialization'))
+                throw new GradleException('Missing Aegis initializer')
+            def checkClass = { String name ->
+                def bytes = read(name.replace('.', '/') + '.class')
+                def input = new DataInputStream(new ByteArrayInputStream(bytes))
+                if (input.readInt() != (int) 0xCAFEBABE) throw new GradleException("Invalid class: $name")
+                input.readUnsignedShort()
+                if (input.readUnsignedShort() != 65) throw new GradleException("Expected Java 21: $name")
+            }
+            meta.entrypoints.values().flatten().each { checkClass(it) }
+            if (!meta.mixins) throw new GradleException('Missing mixin configuration')
+            meta.mixins.each { config ->
+                def mix = new JsonSlurper().parse(read(config))
+                if (!mix.client) throw new GradleException("No client mixins: $config")
+                (mix.client + (mix.mixins ?: [])).each { checkClass(mix.package + '.' + it) }
+            }
+            def header = new String(read(meta.accessWidener), 'UTF-8').readLines().first().tokenize()
+            if (header.last() != 'intermediary') throw new GradleException('Access widener was not remapped')
+            ['jflac-codec','mp3spi','jlayer','tritonus-share'].each { name ->
+                if (!meta.jars.any { it.file.startsWith("META-INF/jars/${name}-") })
+                    throw new GradleException("Missing bundled codec: $name")
+            }
+        }
+    }
+}
+tasks.named('check') { dependsOn 'verifyClientJar' }
