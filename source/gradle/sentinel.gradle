@@ -85,7 +85,8 @@ if (explicitBuild && !inActions) {
                 }
                 if (id) {
                     def run = ghApi("actions/runs/$id")
-                    if (run.head_sha != head || run.display_title != "Sentinel $ticket" || run.event != 'workflow_dispatch') {
+                    // GitHub initially reports the workflow name while the dispatched run queues.
+                    if (run.head_sha != head || run.head_branch != branch || run.event != 'workflow_dispatch') {
                         throw new GradleException("Sentinel: unexpected run or branch changed. ${run.html_url}")
                     }
                     if (!announced) {
@@ -93,6 +94,7 @@ if (explicitBuild && !inActions) {
                         announced = true
                     }
                     if (run.status == 'completed') {
+                        if (run.display_title != "Sentinel $ticket") throw new GradleException("Sentinel: wrong ticket at ${run.html_url}")
                         if (run.conclusion != 'success') throw new GradleException("Sentinel: ${run.conclusion} — ${run.html_url}")
                         logger.lifecycle("Sentinel: GitHub Actions passed for $head")
                         return
