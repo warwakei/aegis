@@ -1,53 +1,62 @@
-name: Build
-
+name: Aegis Sentinel
+run-name: Sentinel ${{ inputs.ticket || github.sha }}
 on:
   push:
-    branches: [ main, dev064 ]
+    branches: [main, dev064]
   pull_request:
-
+  workflow_dispatch:
+    inputs:
+      ticket:
+        description: Gradle request ID
+        required: false
+        type: string
+permissions:
+  contents: read
 jobs:
-  build:
-    name: Build (Windows)
-    # The project has a Cyrillic directory name (rich/util/render/<cyrillic 'c'>liemtpipeline)
-    # that AGENTS.md warns may not compile on non-Windows systems, so we build on Windows.
+  verify:
     runs-on: windows-latest
-
+    timeout-minutes: 25
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Java 21
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
           cache: gradle
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-
-      - name: Build main mod
-        shell: pwsh
+          node-version: '22'
+      - name: Test loader selection and NetPanel
+        run: node --test source/tests/sentinel.test.cjs source/tests/netpanel-logs.test.cjs
+      - name: Compile production and test sources from scratch
         working-directory: source
-        run: .\gradlew.bat build --no-daemon --console=plain
-
-      - name: Build launcher (updater)
-        shell: pwsh
+        run: .\gradlew.bat clean compileJava compileTestJava --console=plain
+      - name: Test and resolve the packaged mod on the baseline loader
+        working-directory: source
+        run: .\gradlew.bat build --console=plain
+      - name: Resolve on latest stable Fabric Loader for Minecraft 1.21.11
+        working-directory: source
+        run: |
+          $loader = node gradle/sentinel/latest.cjs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Write-Host "Testing Fabric Loader $loader"
+          .\gradlew.bat fabricProbe "-PprobeLoader=$loader" --console=plain
+      - name: Build launcher
         working-directory: source/launcher
-        run: ..\gradlew.bat build --no-daemon --console=plain
-
-      - name: NetPanel JS tests
-        shell: pwsh
-        run: node --test source/tests/netpanel-logs.test.cjs
-
-      - name: Upload jars
+        run: ..\gradlew.bat build --console=plain
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-reports
+          path: |
+            source/build/reports/sentinel/
+            source/build/reports/tests/
+            source/build/test-results/test/
+      - uses: actions/upload-artifact@v4
         with:
           name: aegis-jars
-          if-no-files-found: warn
           path: |
             source/build/libs/*.jar
             source/launcher/build/libs/*.jar

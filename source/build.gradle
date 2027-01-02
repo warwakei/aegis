@@ -159,3 +159,5 @@ def verifyNestedMods = tasks.register('verifyNestedMods') {
     }
 }
 tasks.named('check') { dependsOn verifyNestedMods }
+
+apply from: 'gradle/sentinel.gradle'

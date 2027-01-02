@@ -1,0 +1,35 @@
+import groovy.json.JsonSlurper
+
+// Aegis Sentinel. Keep probe dependencies separate from the game's runtime.
+def clientJar = tasks.named('remapJar').flatMap { it.archiveFile }
+def probe = tasks.register('fabricProbe') {
+    group = 'verification'
+    description = 'Discover and resolve the packaged mod with the selected Fabric Loader'
+    inputs.file(clientJar)
+    doLast {
+        def selected = project.findProperty('probeLoader') ?: project.loader_version
+        if (!(selected ==~ /[0-9]+\.[0-9]+\.[0-9]+/)) throw new GradleException("Invalid loader $selected")
+        def jarFor = { String coordinates ->
+            def cfg = project.configurations.detachedConfiguration(project.dependencies.create(coordinates))
+            cfg.transitive = false
+            cfg.singleFile
+        }
+        def loader = jarFor("net.fabricmc:fabric-loader:$selected")
+        def api = jarFor("net.fabricmc.fabric-api:fabric-api:$project.fabric_version")
+        def asm = jarFor("org.ow2.asm:asm:9.10.1")
+        def runtime = new File(System.getProperty('java.home'), 'bin/java')
+        def cmd = [runtime, '-cp', project.files(loader,asm).asPath,
+            project.file('gradle/sentinel/FabricProbe.java'), loader, api, clientJar.get().asFile,
+            project.minecraft_version, selected, project.fabric_version, project.version]
+        def report = project.layout.buildDirectory.file("reports/sentinel/fabric-${selected}.log").get().asFile
+        report.parentFile.mkdirs()
+        def proc = new ProcessBuilder(cmd.collect { it.toString() }).redirectErrorStream(true).redirectOutput(report).start()
+        if (!proc.waitFor(90, java.util.concurrent.TimeUnit.SECONDS)) {
+            proc.destroyForcibly()
+            throw new GradleException('Fabric probe timed out')
+        }
+        logger.lifecycle(report.text)
+        if (proc.exitValue()) throw new GradleException("Fabric Loader $selected rejected the build or the probe failed")
+    }
+}
+tasks.named('check') { dependsOn probe }
