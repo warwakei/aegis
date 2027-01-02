@@ -2,7 +2,7 @@
 
 **Name:** Aegis  
 **Codename:** Neo  
-**Main branch version:** 0.6.5  
+**Main branch version:** 0.6.6<br>
 **Published builds:** [GitHub Releases](https://github.com/warwakei/aegis/releases)  
 **Our discord:** [Click](https://discord.gg/CSjt38SxdZ)
 
@@ -14,7 +14,7 @@
 
 ## Run the full pack
 
-Download [the New Year pack](https://github.com/warwakei/aegis/releases/tag/v0.6.5-beta) and extract it. Install a 64-bit JDK 21. The first launch needs internet for Gradle, Minecraft and game assets.
+Download [the full pack](https://github.com/warwakei/aegis/releases/tag/v0.6.6-beta) and extract it. Install a 64-bit JDK 21. The first launch needs internet for Gradle, Minecraft and game assets.
 
 * **Windows** — double-click `aegis-runclient.bat` in the root folder.
 * **Linux and macOS** — run `cd source && sh gradlew runClient` from the root folder.
@@ -25,7 +25,7 @@ After a successful first launch, use `aegis-runclient.bat --offline` or `sh grad
 
 ## Already have Fabric?
 
-Use Minecraft 1.21.11, Fabric Loader 0.18.4 or newer and Fabric API. Drop **AegisNeo-0.6.5.jar** into your mods folder and remove older Aegis versions. No updater required. The standalone JAR leaves your mod selection up to you.
+Use Minecraft 1.21.11, Fabric Loader 0.18.4 or newer and Fabric API. Drop **AegisNeo-0.6.6.jar** into your mods folder and remove older Aegis versions. No updater required. The standalone JAR leaves your mod selection up to you.
 
 ## Startup and graphics
 

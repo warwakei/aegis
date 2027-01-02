@@ -60,8 +60,10 @@ loom {
 }
 
 dependencies {
-    for (String library : ['mp3spi-1.9.5.4', 'jlayer-1.0.1.4', 'tritonus-share-0.3.7.4', 'jflac-codec-1.5.2']) {
-        include(implementation(name: library))
+    // Loom generates fabric.mod.json from these coordinates for each nested JAR.
+    ['mp3spi': '1.9.5.4', 'jlayer': '1.0.1.4',
+     'tritonus-share': '0.3.7.4', 'jflac-codec': '1.5.2'].each { artifact, ver ->
+        include(implementation(group: 'aegis.bundled', name: artifact, version: ver))
     }
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
@@ -134,3 +136,26 @@ publishing {
     repositories {
     }
 }
+
+def verifyNestedMods = tasks.register('verifyNestedMods') {
+    def releaseJar = tasks.named('remapJar').flatMap { it.archiveFile }
+    inputs.file(releaseJar)
+    doLast {
+        new java.util.zip.ZipFile(releaseJar.get().asFile).withCloseable { jar ->
+            def json = new groovy.json.JsonSlurper()
+            def metadata = json.parse(jar.getInputStream(jar.getEntry('fabric.mod.json')))
+            metadata.jars.each { ref ->
+                new java.util.zip.ZipInputStream(jar.getInputStream(jar.getEntry(ref.file))).withCloseable { nested ->
+                    def entry
+                    while ((entry = nested.nextEntry) != null && entry.name != 'fabric.mod.json') {}
+                    if (entry == null) throw new GradleException("Missing fabric.mod.json in $ref.file")
+                    def ver = json.parse(nested).version
+                    if (!(ver instanceof String) || ver.trim().isEmpty()) {
+                        throw new GradleException("Invalid Fabric version in $ref.file")
+                    }
+                }
+            }
+        }
+    }
+}
+tasks.named('check') { dependsOn verifyNestedMods }
