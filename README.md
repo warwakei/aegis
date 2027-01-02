@@ -6,6 +6,10 @@
 **Published builds:** [GitHub Releases](https://github.com/warwakei/aegis/releases)  
 **Our discord:** [Click](https://discord.gg/CSjt38SxdZ)
 
+## Looking ahead
+
+**Aegis: Onyx** might be our next branch after Neo. For now we’re staying on Minecraft 1.21.11.
+
 ## Minecraft Info
 
 * **Game Version:** 1.21.11
@@ -44,10 +48,16 @@ Both commands also check the local sources and remapped JAR. Find the JAR in `bu
 * `./gradlew fabricProbe -PprobeLoader=0.20.1` runs the loader probe with a specific version.
 * `runClient` does not trigger a workflow. GitHub-hosted CI never dispatches itself.
 
-The workflow compiles from scratch and tests the baseline loader plus the latest stable loader for
-Minecraft 1.21.11 from Fabric Meta. It runs Fabric discovery and dependency resolution on the actual
-distribution JAR and Fabric API with a simulated client environment. This does not start the renderer,
-apply mixins or connect to a server. See the sentinel-reports artifact for results.
+Sentinel checks the main branch on pushes, pull requests, manual runs and Mondays at 06:23 UTC.
+It tests the same JAR on every numbered Loader release from 0.17.3 through the latest marked stable
+for Minecraft 1.21.11. The published 0.6.6 JAR still requires Loader 0.18.4 or newer.
+When Fabric Meta lists a newer release candidate, the highest RC of the next version runs separately.
+RC failures produce a warning. A failed release check blocks the build.
+
+Each probe runs Fabric discovery and dependency resolution with Fabric API, then loads both entrypoint
+classes against that Loader. It simulates the client environment without rendering or applying mixins.
+See the sentinel-reports artifact for the version list and per-loader logs.
+For a local subset use `./gradlew fabricProbe -PprobeLoader=0.17.3,0.18.4,0.20.1`.
 
 ## Credits
 

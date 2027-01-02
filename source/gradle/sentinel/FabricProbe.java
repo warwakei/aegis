@@ -41,6 +41,15 @@ public class FabricProbe {
             if (!expected.getValue().equals(versions.get(expected.getKey())))
                 throw new AssertionError("Expected "+expected+" in "+versions);
         }
+        for (var id : List.of("fabric-lifecycle-events-v1","fabric-resource-loader-v1"))
+            if (!versions.containsKey(id)) throw new AssertionError("Missing module " + id);
+        // Verify both entrypoint interfaces against the Loader being tested.
+        try (var classes = new java.net.URLClassLoader(new java.net.URL[]{client.toUri().toURL()},
+                FabricProbe.class.getClassLoader())) {
+            classes.loadClass("rich.Initialization").asSubclass(net.fabricmc.api.ClientModInitializer.class);
+            classes.loadClass("rich.util.mods.config.wave.WaveCapesConfigOverride")
+                .asSubclass(net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint.class);
+        }
         System.out.println("Fabric Loader "+args[4]+" resolved "+versions.size()+" mods including Aegis "+args[6]+" on Minecraft "+args[3]);
     }
 }

@@ -26,6 +26,11 @@ public class DoctorCommand extends Command {
         logDirect("§fMinecraft " + version("minecraft") + " §7· Клиент " + version("copyright"));
         logDirect("§fJava " + Runtime.version().version().stream().map(String::valueOf)
                 .collect(java.util.stream.Collectors.joining(".")) + " §7· Fabric Loader " + version("fabricloader"));
+        var loader = FabricLoader.getInstance();
+        String api = loader.isModLoaded("fabric-api") ? "Fabric API " + version("fabric-api") : "Модульная установка";
+        logDirect("§f" + api + " §7· Lifecycle " + version("fabric-lifecycle-events-v1"));
+        if (version("fabricloader").matches("(?i).*-rc([.-]?[0-9]+)?"))
+            logDirect("§eУстановлен релиз-кандидат Fabric Loader. Для диагностики сравни со стабильной версией.");
         logDirect("§fПамять JVM §7(МиБ) · занято " + (used >> 20) + ", выделено "
                 + (allocated >> 20) + ", лимит " + (runtime.maxMemory() >> 20));
         logDirect("§fFPS §7" + (client == null ? "нет данных" : client.getCurrentFps()));

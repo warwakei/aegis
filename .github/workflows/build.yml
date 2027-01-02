@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, dev064]
   pull_request:
+  schedule:
+    - cron: "23 6 * * 1"
   workflow_dispatch:
     inputs:
       ticket:
@@ -36,13 +38,40 @@ jobs:
       - name: Test and resolve the packaged mod on the baseline loader
         working-directory: source
         run: .\gradlew.bat build --console=plain
-      - name: Resolve on latest stable Fabric Loader for Minecraft 1.21.11
+      - name: Select stable, historical and next RC loaders for 1.21.11
+        id: versions
         working-directory: source
         run: |
-          $loader = node gradle/sentinel/latest.cjs
+          $json = node gradle/sentinel/latest.cjs --matrix
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Write-Host "Testing Fabric Loader $loader"
-          .\gradlew.bat fabricProbe "-PprobeLoader=$loader" --console=plain
+          $plan = $json | ConvertFrom-Json
+          $plan | ConvertTo-Json | Set-Content build/reports/sentinel/versions.json
+          $versions = (@($plan.stable) + @($plan.history)) -join ','
+          "versions=$versions" >> $env:GITHUB_OUTPUT
+          "rc=$($plan.rc)" >> $env:GITHUB_OUTPUT
+          $rc = $plan.rc ?? 'No newer RC published'
+          "### Fabric Loader for Minecraft 1.21.11" >> $env:GITHUB_STEP_SUMMARY
+          "Latest stable $($plan.stable) • $rc" >> $env:GITHUB_STEP_SUMMARY
+          "Test set $versions" >> $env:GITHUB_STEP_SUMMARY
+          Write-Host "Stable $($plan.stable) • $rc • $versions"
+      - name: Test next release candidate when published
+        if: steps.versions.outputs.rc != ''
+        continue-on-error: true
+        id: preview
+        working-directory: source
+        env:
+          RC: ${{ steps.versions.outputs.rc }}
+        run: .\gradlew.bat fabricProbe "-PprobeLoader=$env:RC" --console=plain
+      - name: Report preview incompatibility
+        if: steps.preview.outcome == 'failure'
+        run: |
+          Write-Host "::warning::Fabric Loader RC check failed. See the Sentinel reports."
+          "⚠ RC check failed. Review the probe log before upgrading." >> $env:GITHUB_STEP_SUMMARY
+      - name: Resolve the same JAR on stable and historical Fabric loaders
+        working-directory: source
+        env:
+          LOADERS: ${{ steps.versions.outputs.versions }}
+        run: .\gradlew.bat fabricProbe "-PprobeLoader=$env:LOADERS" --console=plain
       - name: Build launcher
         working-directory: source/launcher
         run: ..\gradlew.bat build --console=plain
