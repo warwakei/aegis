@@ -59,7 +59,7 @@ classes against that Loader. It simulates the client environment without renderi
 See the sentinel-reports artifact for the version list and per-loader logs.
 For a local subset use `./gradlew fabricProbe -PprobeLoader=0.17.3,0.18.4,0.20.1`.
 
-## Credits
+## Credits and thanks
 
 [ChatGPT / Codex](https://openai.com/codex/) helped build Aegis Sentinel and test Fabric Loader compatibility.
 
@@ -73,3 +73,9 @@ nx3n(nx33n)
 
 
 Rich project (1.21.4 for beta, and 1.21.11 for current Neo)
+
+
+Fabric developers
+
+
+Cataclysm project (For 0.4.X - 0.5 - 0.5.2 is 1.21.11) - and also for our Cyphrone engine for 0.5.
