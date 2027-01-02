@@ -2,7 +2,7 @@
 
 **Name:** Aegis  
 **Codename:** Neo  
-**Main branch version:** 0.6.6<br>
+**Main branch version:** 0.6.7<br>
 **Published builds:** [GitHub Releases](https://github.com/warwakei/aegis/releases)  
 **Our discord:** [Click](https://discord.gg/CSjt38SxdZ)
 
@@ -18,7 +18,7 @@
 
 ## Run the full pack
 
-Download [the full pack](https://github.com/warwakei/aegis/releases/tag/v0.6.6-beta) and extract it. Install a 64-bit JDK 21. The first launch needs internet for Gradle, Minecraft and game assets.
+Download [the full pack](https://github.com/warwakei/aegis/releases/tag/v0.6.7-beta) and extract it. Install a 64-bit JDK 21. The first launch needs internet for Gradle, Minecraft and game assets.
 
 * **Windows** — double-click `aegis-runclient.bat` in the root folder.
 * **Linux and macOS** — run `cd source && sh gradlew runClient` from the root folder.
@@ -29,7 +29,7 @@ After a successful first launch, use `aegis-runclient.bat --offline` or `sh grad
 
 ## Already have Fabric?
 
-Use Minecraft 1.21.11, Fabric Loader 0.18.4 or newer and Fabric API. Drop **AegisNeo-0.6.6.jar** into your mods folder and remove older Aegis versions. No updater required. The standalone JAR leaves your mod selection up to you.
+Use Minecraft 1.21.11, Fabric Loader 0.17.3 or newer and Fabric API. Drop **AegisNeo-0.6.7.jar** into your mods folder and remove older Aegis versions. No updater required. The standalone JAR leaves your mod selection up to you.
 
 ## Startup and graphics
 
@@ -50,7 +50,7 @@ Both commands also check the local sources and remapped JAR. Find the JAR in `bu
 
 Sentinel checks the main branch on pushes, pull requests, manual runs and Mondays at 06:23 UTC.
 It tests the same JAR on every numbered Loader release from 0.17.3 through the latest marked stable
-for Minecraft 1.21.11. The published 0.6.6 JAR still requires Loader 0.18.4 or newer.
+for Minecraft 1.21.11.
 When Fabric Meta lists a newer release candidate, the highest RC of the next version runs separately.
 RC failures produce a warning. A failed release check blocks the build.
 
@@ -60,6 +60,8 @@ See the sentinel-reports artifact for the version list and per-loader logs.
 For a local subset use `./gradlew fabricProbe -PprobeLoader=0.17.3,0.18.4,0.20.1`.
 
 ## Credits
+
+[ChatGPT / Codex](https://openai.com/codex/) helped build Aegis Sentinel and test Fabric Loader compatibility.
 
 Original Aegis Beta project (it's also mine, but old) 
 

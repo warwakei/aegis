@@ -1,4 +1,4 @@
-# Aegis Neo 0.6.6 · Showcase
+# Aegis Neo 0.6.7 · Showcase
 
 Новый профиль стартует с Classic. Команда `.set variant interface 065e` применяет встроенные настройки дефолтного конфига с темой Aurora для GUI и HUD. В существующем профиле выбери Render → Hud → Style → Experimental. Кнопка Showcase → Apply отдельно в Appearance и Hud сбрасывает оптику и контуры, сохраняя пользовательские цвета.
 
